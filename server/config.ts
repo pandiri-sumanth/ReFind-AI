@@ -65,8 +65,9 @@ export function loadConfig(): AppConfig {
     localDataDir: path.resolve(process.cwd(), process.env.LOCAL_DATA_DIR || '.local-data'),
     seedDemoData: process.env.SEED_DEMO_DATA !== 'false' && storageMode === 'local',
     sessionSecret: sessionSecret || `ephemeral-${Date.now()}-${Math.random()}`,
-    geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
-    geminiModel: (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim(),
+    geminiApiKey:
+      nodeEnv === 'test' || process.env.VITEST ? '' : (process.env.GEMINI_API_KEY || '').trim(),
+    geminiModel: (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim(),
     maxUploadBytes: Math.max(1, maxUploadMb) * 1024 * 1024,
     firebaseServiceAccountJson,
     firebaseProjectId,

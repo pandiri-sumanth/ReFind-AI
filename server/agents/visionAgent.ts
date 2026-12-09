@@ -3,14 +3,27 @@ import type { ImageAttachment, VisionAnalysis } from '../../shared/types.js';
 import { itemCategoryEnum } from '../../shared/schemas.js';
 import { geminiService } from '../services/gemini.js';
 
+const normalizedCategory = z.preprocess(
+  (v) => (typeof v === 'string' ? v.trim().toLowerCase() : v),
+  itemCategoryEnum.catch('other'),
+);
+
 const visionOutputSchema = z.object({
   summary: z.string().min(3).max(400),
-  category: itemCategoryEnum,
-  brand: z.string().max(80).optional(),
-  primaryColors: z.array(z.string().max(40)).max(5),
-  distinctiveFeatures: z.array(z.string().max(120)).max(8),
-  condition: z.string().max(80).optional(),
-  confidence: z.number().min(0).max(1),
+  category: normalizedCategory,
+  brand: z
+    .string()
+    .max(80)
+    .nullish()
+    .transform((v) => v || undefined),
+  primaryColors: z.array(z.string().max(40)).max(5).default([]),
+  distinctiveFeatures: z.array(z.string().max(120)).max(8).default([]),
+  condition: z
+    .string()
+    .max(80)
+    .nullish()
+    .transform((v) => v || undefined),
+  confidence: z.number().min(0).max(1).default(0.5),
 });
 
 export async function analyzeItemImage(
@@ -39,7 +52,7 @@ export async function analyzeItemImage(
       'Do NOT transcribe sensitive ID numbers if an ID card appears; summarize safely instead.',
     ].join(' '),
     userPrompt:
-      'Analyze this lost or found item image and return JSON matching { summary, category, brand, primaryColors, distinctiveFeatures, condition, confidence }.',
+      'Analyze this lost or found item image and return JSON matching this exact shape:\n{"summary":"short description","category":"phone|electronics|wallet_ids|keys|bags|jewelry_watches|documents|clothing|accessories|other","brand":"brand or null","primaryColors":["color1"],"distinctiveFeatures":["feature1"],"condition":"condition or null","confidence":0.85}',
     schema: visionOutputSchema,
     images: [{ mimeType: image.mimeType, base64Data }],
     temperature: 0.1,

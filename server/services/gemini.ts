@@ -48,58 +48,81 @@ class GeminiService {
       };
     }
 
-    try {
-      const parts: Array<
-        { text: string } | { inlineData: { mimeType: string; data: string } }
-      > = [{ text: options.userPrompt }];
+    const candidates = Array.from(
+      new Set([
+        config.geminiModel,
+        'gemini-3.1-flash-lite',
+        'gemini-3.5-flash',
+      ]),
+    );
 
-      if (options.images?.length) {
-        for (const img of options.images) {
-          parts.push({
-            inlineData: {
-              mimeType: img.mimeType,
-              data: img.base64Data,
-            },
-          });
+    let lastError = 'Unknown Gemini error';
+    for (const modelName of candidates) {
+      try {
+        const parts: Array<
+          { text: string } | { inlineData: { mimeType: string; data: string } }
+        > = [{ text: options.userPrompt }];
+
+        if (options.images?.length) {
+          for (const img of options.images) {
+            parts.push({
+              inlineData: {
+                mimeType: img.mimeType,
+                data: img.base64Data,
+              },
+            });
+          }
+        }
+
+        const response = await client.models.generateContent({
+          model: modelName,
+          contents: [{ role: 'user', parts }],
+          config: {
+            systemInstruction: options.systemInstruction,
+            responseMimeType: 'application/json',
+            temperature: options.temperature ?? 0.2,
+          },
+        });
+
+        const rawText = response.text?.trim();
+        if (!rawText) {
+          lastError = 'Empty response from Gemini.';
+          continue;
+        }
+
+        const cleaned = rawText
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/```$/i, '')
+          .trim();
+
+        const parsedJson = JSON.parse(cleaned);
+        const validated = options.schema.safeParse(parsedJson);
+        if (!validated.success) {
+          lastError = `Gemini output failed schema validation: ${validated.error.message}`;
+          console.warn(`[gemini:${modelName}] Schema validation failed:`, validated.error.message);
+          return { ok: false, configured: true, error: lastError };
+        }
+
+        return { ok: true, configured: true, data: validated.data };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unknown Gemini error';
+        lastError = message;
+        console.warn(`[gemini:${modelName}] Request failed:`, message);
+        // Retry next fallback model only on transient 503/429 or deprecated 404 model errors
+        if (
+          !message.includes('503') &&
+          !message.includes('429') &&
+          !message.includes('404') &&
+          !message.includes('UNAVAILABLE') &&
+          !message.includes('NOT_FOUND')
+        ) {
+          return { ok: false, configured: true, error: message };
         }
       }
-
-      const response = await client.models.generateContent({
-        model: config.geminiModel,
-        contents: [{ role: 'user', parts }],
-        config: {
-          systemInstruction: options.systemInstruction,
-          responseMimeType: 'application/json',
-          temperature: options.temperature ?? 0.2,
-        },
-      });
-
-      const rawText = response.text?.trim();
-      if (!rawText) {
-        return { ok: false, configured: true, error: 'Empty response from Gemini.' };
-      }
-
-      const cleaned = rawText
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/```$/i, '')
-        .trim();
-
-      const parsedJson = JSON.parse(cleaned);
-      const validated = options.schema.safeParse(parsedJson);
-      if (!validated.success) {
-        return {
-          ok: false,
-          configured: true,
-          error: `Gemini output failed schema validation: ${validated.error.message}`,
-        };
-      }
-
-      return { ok: true, configured: true, data: validated.data };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unknown Gemini error';
-      return { ok: false, configured: true, error: message };
     }
+
+    return { ok: false, configured: true, error: lastError };
   }
 }
 

@@ -41,7 +41,7 @@ An intelligent, accessible, situation-aware lost, found, theft assistance, and r
    - `NODE_ENV=production`
    - `STORAGE_MODE=firestore`
    - `GEMINI_API_KEY=<your-gemini-api-key>`
-   - `GEMINI_MODEL=gemini-2.5-flash`
+   - `GEMINI_MODEL=gemini-3.5-flash-lite`
    - `SESSION_SECRET=<long-random-secret>`
    - `FIREBASE_SERVICE_ACCOUNT_JSON=<full-service-account-json-or-base64>` (or `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`)
 4. Disable Vercel Deployment Protection / Authentication on Production so hackathon judges can access the public URL directly.

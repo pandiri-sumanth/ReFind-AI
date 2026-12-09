@@ -47,25 +47,40 @@ export interface AssistantResponsePayload {
   source: 'gemini' | 'deterministic_fallback';
 }
 
+const normalizedCategory = z.preprocess(
+  (v) => (typeof v === 'string' ? v.trim().toLowerCase() : v),
+  itemCategoryEnum.catch('other'),
+);
+
+const normalizedIntent = z.preprocess(
+  (v) => (typeof v === 'string' ? v.trim().toLowerCase() : v),
+  z
+    .enum([
+      'report_lost',
+      'report_found',
+      'suspected_theft',
+      'account_lockout',
+      'false_claim_or_extortion',
+      'multi_item_loss',
+      'assisted_reporting',
+      'case_inquiry',
+      'general_guidance',
+    ])
+    .catch('general_guidance'),
+);
+
 const geminiAssistantSchema = z.object({
   reply: z.string().min(5).max(2000),
   detectedLanguage: z.string().max(40).default('English'),
-  intent: z.enum([
-    'report_lost',
-    'report_found',
-    'suspected_theft',
-    'account_lockout',
-    'false_claim_or_extortion',
-    'multi_item_loss',
-    'assisted_reporting',
-    'case_inquiry',
-    'general_guidance',
-  ]),
-  urgency: urgencyEnum,
-  knownInformation: z.array(z.string().max(160)).max(8),
-  missingInformation: z.array(z.string().max(160)).max(8),
-  followUpQuestions: z.array(z.string().max(220)).max(4),
-  safetyAlerts: z.array(z.string().max(240)).max(4),
+  intent: normalizedIntent,
+  urgency: z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim().toLowerCase() : v),
+    urgencyEnum.catch('medium'),
+  ),
+  knownInformation: z.array(z.string().max(160)).max(8).default([]),
+  missingInformation: z.array(z.string().max(160)).max(8).default([]),
+  followUpQuestions: z.array(z.string().max(220)).max(4).default([]),
+  safetyAlerts: z.array(z.string().max(240)).max(4).default([]),
   recommendedActions: z
     .array(
       z.object({
@@ -80,22 +95,44 @@ const geminiAssistantSchema = z.object({
         ]),
       }),
     )
-    .max(4),
+    .max(4)
+    .default([]),
   draftItems: z
     .array(
       z.object({
-        type: z.enum(['lost', 'found']),
-        title: z.string().max(120),
-        category: itemCategoryEnum,
-        color: z.string().max(60).default(''),
-        brand: z.string().max(80).default(''),
-        description: z.string().max(500).default(''),
-        locationText: z.string().max(160).default('Unknown / not sure'),
-        incidentTimeText: z.string().max(120).default('Approximate / unknown'),
+        type: z.enum(['lost', 'found']).catch('lost'),
+        title: z.string().max(120).default('Reported item'),
+        category: normalizedCategory,
+        color: z
+          .string()
+          .max(60)
+          .nullish()
+          .transform((v) => v || ''),
+        brand: z
+          .string()
+          .max(80)
+          .nullish()
+          .transform((v) => v || ''),
+        description: z
+          .string()
+          .max(500)
+          .nullish()
+          .transform((v) => v || ''),
+        locationText: z
+          .string()
+          .max(160)
+          .nullish()
+          .transform((v) => v || 'Unknown / not sure'),
+        incidentTimeText: z
+          .string()
+          .max(120)
+          .nullish()
+          .transform((v) => v || 'Approximate / unknown'),
         isSuspectedTheft: z.boolean().default(false),
       }),
     )
-    .max(5),
+    .max(5)
+    .default([]),
 });
 
 function buildDeterministicFallback(
@@ -153,7 +190,7 @@ function buildDeterministicFallback(
   ];
 
   const replyParts = [
-    'Note: Live Gemini AI is not configured on this server yet (GEMINI_API_KEY missing), so I am giving deterministic triage guidance.',
+    'Note: Live Gemini AI could not be reached right now, so I am giving deterministic triage guidance.',
     isExtortion
       ? 'If someone is demanding money to return an item, do not pay or meet alone. Keep screenshots and seek authority guidance.'
       : isTheft
@@ -235,7 +272,19 @@ export async function runConversationAgent(options: {
       ? `Attached image visual analysis: ${JSON.stringify(visionAnalysis)}`
       : '',
     `<user_situation>\n${options.message}\n</user_situation>`,
-    'Return valid JSON matching: { reply, detectedLanguage, intent, urgency, knownInformation, missingInformation, followUpQuestions, safetyAlerts, recommendedActions, draftItems }.',
+    `Return ONLY valid JSON matching this exact structure (arrays of strings for lists, objects for recommendedActions/draftItems):
+{
+  "reply": "helpful response text",
+  "detectedLanguage": "English",
+  "intent": "report_lost | report_found | suspected_theft | account_lockout | false_claim_or_extortion | multi_item_loss | assisted_reporting | case_inquiry | general_guidance",
+  "urgency": "low | medium | high | critical",
+  "knownInformation": ["string"],
+  "missingInformation": ["string"],
+  "followUpQuestions": ["string"],
+  "safetyAlerts": ["string"],
+  "recommendedActions": [{"label": "Button label", "actionType": "create_lost | create_found | open_authority | open_access | open_cases | open_investigations"}],
+  "draftItems": [{"type": "lost | found", "title": "short item name", "category": "phone | electronics | wallet_ids | keys | bags | jewelry_watches | documents | clothing | accessories | other", "color": "", "brand": "", "description": "", "locationText": "Unknown / not sure", "incidentTimeText": "Approximate / unknown", "isSuspectedTheft": false}]
+}`,
   ]
     .filter(Boolean)
     .join('\n\n');
