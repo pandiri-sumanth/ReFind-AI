@@ -24,13 +24,15 @@ export function toPublicCaseView(
     incidentTimestamp: record.incidentTimestamp,
     urgency: record.urgency,
     isSuspectedTheft: record.isSuspectedTheft,
-    assistedForName: record.assistedForName,
+    // Third-party personal names are visible to the reporting owner only.
+    ...(isMine && record.assistedForName ? { assistedForName: record.assistedForName } : {}),
     institutionalTag: record.institutionalTag,
     images: record.images,
     hasPrivateEvidence: Boolean(record.privateEvidence && record.privateEvidence.trim().length > 0),
     ...(isMine && record.privateEvidence ? { privateEvidencePreview: record.privateEvidence } : {}),
     isMine,
-    reporterLabel: record.reporterLabel,
+    reporterLabel:
+      !isMine && record.assistedForName ? 'Assisted report' : record.reporterLabel,
     flagReason: record.flagReason,
     duplicateOfCaseId: record.duplicateOfCaseId,
     isDemoSeed: record.isDemoSeed,

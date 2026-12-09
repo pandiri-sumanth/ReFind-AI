@@ -323,6 +323,20 @@ describe('Private data disclosure', () => {
   });
 });
 
+describe('Third-party PII', () => {
+  it('hides assistedForName from everyone except the reporting owner', async () => {
+    const { app } = await setup();
+    const owner = await guest(app);
+    const other = await guest(app);
+    const created = await post(app, owner, '/api/cases', { ...LOST, title: 'Assisted umbrella', assistedForName: 'Priya Sharma' });
+    const id = created.body.cases[0].id as string;
+    expect(created.body.cases[0].assistedForName).toBe('Priya Sharma');
+    const asOther = await get(app, other, '/api/cases');
+    expect(JSON.stringify(asOther.body)).not.toContain('Priya');
+    expect((await get(app, other, `/api/cases/${id}`)).body.case.reporterLabel).toBe('Assisted report');
+  });
+});
+
 describe('Verification question safety', () => {
   it('detects generated questions that echo private evidence but allows public wording', () => {
     const evidence = 'Green dinosaur sticker inside the lining, serial 88213';
