@@ -71,6 +71,8 @@ export interface CaseRecord {
   flagReason?: string;
   duplicateOfCaseId?: string;
   isDemoSeed?: boolean;
+  /** Server-side only: claim currently holding this found item (prevents double allocation). */
+  allocatedClaimId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -167,6 +169,9 @@ export interface MatchRecord {
   explanation: string[];
   discrepancies?: string[];
   aiReasoning?: string;
+  /** Hash of the inputs last scored; lets us skip repeated Gemini calls for unchanged pairs. */
+  inputHash?: string;
+  aiRefined?: boolean;
   status: 'potential' | 'verification_requested' | 'verified' | 'rejected' | 'recovered';
   createdAt: string;
   updatedAt: string;
@@ -186,15 +191,28 @@ export interface ClaimRecord {
     concerns: string[];
     recommendation: 'needs_human_review' | 'strong_alignment' | 'weak_alignment';
   };
-  status: 'questions_pending' | 'awaiting_human_approval' | 'approved' | 'rejected';
+  status: 'questions_pending' | 'awaiting_human_approval' | 'approved' | 'rejected' | 'completed';
   reviewerNote?: string;
   handoverCodeHash?: string;
+  /** Server-side only: random nonce from which the claimant's code is derived. */
+  handoverNonce?: string;
   handoverCodeHint?: string;
   handoverExpiresAt?: string;
   handoverUsedAt?: string;
+  handoverFailedAttempts?: number;
+  handoverLockedUntil?: string;
   createdAt: string;
   updatedAt: string;
 }
+
+/** Claim as serialized to clients: no code hashes/nonces; AI assessment only for reviewers. */
+export type PublicClaimView = Omit<
+  ClaimRecord,
+  'handoverCodeHash' | 'handoverNonce' | 'handoverFailedAttempts' | 'handoverLockedUntil'
+> & {
+  isClaimant: boolean;
+  canDecide: boolean;
+};
 
 export interface NotificationRecord {
   id: string;

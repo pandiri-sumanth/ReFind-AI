@@ -225,22 +225,33 @@ describe('ReFind AI — End-to-End Platform & Security Tests', () => {
       .set('x-session-token', finderToken)
       .send({ decision: 'approved' });
     expect(decideRes.status).toBe(200);
-    const handoverCode = decideRes.body.handoverCode as string;
+    // The approver (finder) must NOT receive the code; only the claimant can reveal it.
+    expect(decideRes.body.handoverCode).toBeUndefined();
+    const finderReveal = await request(app)
+      .get(`/api/claims/${claimId}/handover-code`)
+      .set('x-session-token', finderToken);
+    expect(finderReveal.status).toBe(403);
+    const reveal = await request(app)
+      .get(`/api/claims/${claimId}/handover-code`)
+      .set('x-session-token', ownerToken);
+    expect(reveal.status).toBe(200);
+    const handoverCode = reveal.body.handoverCode as string;
     expect(handoverCode).toMatch(/^RF-/);
 
-    // Complete handover once
+    // Claimant shows the code; finder confirms it -> handover completes once
     const complete1 = await request(app)
       .post(`/api/claims/${claimId}/complete-handover`)
       .set('x-session-token', finderToken)
       .send({ code: handoverCode });
     expect(complete1.status).toBe(200);
+    expect(complete1.body.claim.status).toBe('completed');
 
     // Reusing single-use code must fail
     const complete2 = await request(app)
       .post(`/api/claims/${claimId}/complete-handover`)
       .set('x-session-token', finderToken)
       .send({ code: handoverCode });
-    expect(complete2.status).toBe(400);
+    expect(complete2.status).toBe(409);
   });
 
   it('handles conversational assistant triage and police complaint draft generation', async () => {
@@ -346,8 +357,14 @@ describe('ReFind AI — End-to-End Platform & Security Tests', () => {
       });
     expect(injRes.status).toBe(200);
     expect(injRes.body.claim.status).toBe('awaiting_human_approval');
-    expect(injRes.body.claim.aiAssessment.recommendation).toBe('weak_alignment');
-    expect(injRes.body.claim.aiAssessment.concerns.length).toBeGreaterThan(0);
+    // The claimant never sees the AI comparison; the finder (reviewer) does.
+    expect(injRes.body.claim.aiAssessment).toBeUndefined();
+    const reviewerView = await request(app).get('/api/matches').set('x-session-token', finderToken);
+    const reviewed = reviewerView.body.matches.find(
+      (m: { claim?: { id: string } }) => m.claim?.id === claimId,
+    );
+    expect(reviewed.claim.aiAssessment.recommendation).toBe('weak_alignment');
+    expect(reviewed.claim.aiAssessment.concerns.length).toBeGreaterThan(0);
   });
 
   it('rejects invalid file uploads and returns 404 for unknown cases', async () => {

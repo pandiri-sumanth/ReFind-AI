@@ -11,6 +11,10 @@ function getApp() {
       await storage.init();
       return createApp(storage);
     })();
+    // Do not cache a failed init for the lifetime of the instance.
+    appPromise.catch(() => {
+      appPromise = null;
+    });
   }
   return appPromise;
 }

@@ -48,8 +48,18 @@ export function verifySessionToken(token: string, secret: string): string | null
   }
 }
 
-export function generateHandoverCode(): string {
-  const partA = crypto.randomInt(100, 999);
-  const partB = crypto.randomBytes(2).toString('hex').toUpperCase();
+/**
+ * Derives the claimant's handover code from a per-claim nonce and the server secret.
+ * The plaintext is never persisted: only its hash is stored, and the claimant can re-derive it
+ * through an authenticated endpoint.
+ */
+export function deriveHandoverCode(claimId: string, nonce: string, secret: string): string {
+  const mac = crypto.createHmac('sha256', secret).update(`handover:${claimId}:${nonce}`).digest();
+  const partA = 100 + (mac.readUInt32BE(0) % 900);
+  const partB = mac.subarray(4, 7).toString('hex').toUpperCase();
   return `RF-${partA}-${partB}`;
+}
+
+export function generateNonce(): string {
+  return crypto.randomBytes(16).toString('hex');
 }

@@ -5,6 +5,7 @@ import type { StorageAdapter } from '../storage/index.js';
 import { generateId, signSessionToken, verifySessionToken } from '../utils/crypto.js';
 
 export const SESSION_COOKIE_NAME = 'refind_session';
+const SESSION_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
 declare global {
   namespace Express {
@@ -65,8 +66,12 @@ export function createSessionMiddleware(storage: StorageAdapter) {
         setSessionCookie(res, signed);
         req.sessionToken = signed;
       } else {
-        session.lastActiveAt = new Date().toISOString();
-        await storage.saveSession(session);
+        // Avoid a Firestore write on every request: refresh activity at most every 5 minutes.
+        const lastActive = Date.parse(session.lastActiveAt);
+        if (Number.isNaN(lastActive) || Date.now() - lastActive > SESSION_TOUCH_INTERVAL_MS) {
+          session.lastActiveAt = new Date().toISOString();
+          await storage.saveSession(session);
+        }
         req.sessionToken = rawToken;
       }
 

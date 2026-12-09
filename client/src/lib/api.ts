@@ -1,6 +1,6 @@
 import type {
   AgentTimelineEvent,
-  ClaimRecord,
+  PublicClaimView,
   HealthResponse,
   MatchRecord,
   NotificationRecord,
@@ -47,7 +47,9 @@ export interface EnrichedMatch {
   match: MatchRecord;
   lostCase: PublicCaseView;
   foundCase: PublicCaseView;
-  claim: Omit<ClaimRecord, 'handoverCodeHash'> | null;
+  claim: PublicClaimView | null;
+  /** Similarity is not proof of ownership. */
+  scoreDisclaimer?: string;
 }
 
 export interface PoliceComplaintDraft {
@@ -208,14 +210,14 @@ export const api = {
     return request<{ ok: boolean; activeCases: number }>('/api/matches/run', { method: 'POST' });
   },
 
-  startClaim(matchId: string): Promise<{ claim: Omit<ClaimRecord, 'handoverCodeHash'> }> {
+  startClaim(matchId: string): Promise<{ claim: PublicClaimView }> {
     return request(`/api/matches/${encodeURIComponent(matchId)}/claim`, { method: 'POST' });
   },
 
   submitClaimAnswers(
     claimId: string,
     answers: string[],
-  ): Promise<{ claim: Omit<ClaimRecord, 'handoverCodeHash'> }> {
+  ): Promise<{ claim: PublicClaimView }> {
     return request(`/api/claims/${encodeURIComponent(claimId)}/submit-answers`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -227,7 +229,7 @@ export const api = {
     claimId: string,
     decision: 'approved' | 'rejected',
     reviewerNote?: string,
-  ): Promise<{ claim: Omit<ClaimRecord, 'handoverCodeHash'>; handoverCode?: string }> {
+  ): Promise<{ claim: PublicClaimView }> {
     return request(`/api/claims/${encodeURIComponent(claimId)}/decide`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -235,10 +237,14 @@ export const api = {
     });
   },
 
+  getHandoverCode(claimId: string): Promise<{ handoverCode: string; expiresAt?: string }> {
+    return request(`/api/claims/${encodeURIComponent(claimId)}/handover-code`);
+  },
+
   completeHandover(
     claimId: string,
     code: string,
-  ): Promise<{ ok: boolean; claim: Omit<ClaimRecord, 'handoverCodeHash'> }> {
+  ): Promise<{ ok: boolean; claim: PublicClaimView }> {
     return request(`/api/claims/${encodeURIComponent(claimId)}/complete-handover`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -8,7 +8,7 @@ import type {
   NotificationRecord,
   SessionRecord,
 } from '../../shared/types.js';
-import type { StorageAdapter } from './interface.js';
+import type { Mutation, StorageAdapter } from './interface.js';
 import { buildDemoSeedData } from './seed.js';
 
 interface LocalStoreData {
@@ -32,6 +32,7 @@ export class LocalStore implements StorageAdapter {
     notifications: {},
     timeline: [],
   };
+  private quotas = new Map<string, { count: number; resetAt: number }>();
   private initialized = false;
   private writeQueue: Promise<void> = Promise.resolve();
 
@@ -119,6 +120,36 @@ export class LocalStore implements StorageAdapter {
     return record;
   }
 
+  async mutateCase<T>(caseId: string, fn: Mutation<CaseRecord, T>): Promise<T | null> {
+    // Single synchronous tick between read and write => atomic within one Node process.
+    const current = this.data.cases[caseId];
+    if (!current) return null;
+    const { next, result } = fn(structuredClone(current));
+    if (next) {
+      this.data.cases[caseId] = next;
+      await this.persist();
+    }
+    return result;
+  }
+
+  async listMatchesForCase(caseId: string): Promise<MatchRecord[]> {
+    return Object.values(this.data.matches).filter(
+      (m) => m.lostCaseId === caseId || m.foundCaseId === caseId,
+    );
+  }
+
+  async createMatchIfAbsent(match: MatchRecord): Promise<boolean> {
+    const exists = Object.values(this.data.matches).some(
+      (m) =>
+        m.id === match.id ||
+        (m.lostCaseId === match.lostCaseId && m.foundCaseId === match.foundCaseId),
+    );
+    if (exists) return false;
+    this.data.matches[match.id] = match;
+    await this.persist();
+    return true;
+  }
+
   async listMatches(): Promise<MatchRecord[]> {
     return Object.values(this.data.matches).sort((a, b) => b.score - a.score);
   }
@@ -147,6 +178,36 @@ export class LocalStore implements StorageAdapter {
     this.data.claims[claim.id] = claim;
     await this.persist();
     return claim;
+  }
+
+  async createClaimIfAbsent(claim: ClaimRecord): Promise<boolean> {
+    if (this.data.claims[claim.id]) return false;
+    this.data.claims[claim.id] = claim;
+    await this.persist();
+    return true;
+  }
+
+  async mutateClaim<T>(claimId: string, fn: Mutation<ClaimRecord, T>): Promise<T | null> {
+    const current = this.data.claims[claimId];
+    if (!current) return null;
+    const { next, result } = fn(structuredClone(current));
+    if (next) {
+      this.data.claims[claimId] = next;
+      await this.persist();
+    }
+    return result;
+  }
+
+  async consumeQuota(key: string, limit: number, windowMs: number): Promise<{ allowed: boolean }> {
+    const now = Date.now();
+    const entry = this.quotas.get(key);
+    if (!entry || entry.resetAt <= now) {
+      this.quotas.set(key, { count: 1, resetAt: now + windowMs });
+      return { allowed: true };
+    }
+    if (entry.count >= limit) return { allowed: false };
+    entry.count += 1;
+    return { allowed: true };
   }
 
   async listNotifications(sessionId: string): Promise<NotificationRecord[]> {

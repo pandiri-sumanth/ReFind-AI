@@ -12,7 +12,7 @@ export function createHealthRouter(storage: StorageAdapter): Router {
       ok: true,
       service: 'refind-ai',
       version: '1.0.0',
-      environment: config.nodeEnv,
+      environment: config.isProd ? 'production' : config.nodeEnv,
       storageMode: storage.mode,
       geminiConfigured: geminiService.isConfigured(),
       geminiModel: geminiService.getModelName(),

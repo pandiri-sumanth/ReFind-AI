@@ -28,7 +28,7 @@ export function InvestigationsPage({
   const [sweeping, setSweeping] = useState(false);
   const [answersByClaim, setAnswersByClaim] = useState<Record<string, string[]>>({});
   const [handoverInput, setHandoverInput] = useState<Record<string, string>>({});
-  const [issuedCodeBanner, setIssuedCodeBanner] = useState<Record<string, string>>({});
+  const [revealedCode, setRevealedCode] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -80,13 +80,23 @@ export function InvestigationsPage({
     setBusyId(claimId);
     setActionError(null);
     try {
-      const res = await api.decideClaim(claimId, decision);
-      if (res.handoverCode) {
-        setIssuedCodeBanner((prev) => ({ ...prev, [claimId]: res.handoverCode! }));
-      }
+      await api.decideClaim(claimId, decision);
       await onRefresh();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to record decision.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRevealCode = async (claimId: string) => {
+    setBusyId(claimId);
+    setActionError(null);
+    try {
+      const res = await api.getHandoverCode(claimId);
+      setRevealedCode((prev) => ({ ...prev, [claimId]: res.handoverCode }));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to reveal the handover code.');
     } finally {
       setBusyId(null);
     }
@@ -153,7 +163,9 @@ export function InvestigationsPage({
           </div>
         ) : (
           matches.map(({ match, lostCase, foundCase, claim }) => {
-            const canDecide = foundCase.isMine || Boolean(foundCase.isDemoSeed);
+            const canDecide = Boolean(claim?.canDecide);
+            const canStartClaim =
+              lostCase.isMine || Boolean(lostCase.isDemoSeed && foundCase.isDemoSeed);
             return (
               <article
                 key={match.id}
@@ -247,7 +259,13 @@ export function InvestigationsPage({
                   </div>
                 )}
 
-                {!claim && (
+                {!claim && !canStartClaim && (
+                  <p className="text-xs text-[#64748b]">
+                    Only the person who reported the lost item can start ownership verification.
+                  </p>
+                )}
+
+                {!claim && canStartClaim && (
                   <button
                     type="button"
                     disabled={busyId === match.id}
@@ -350,7 +368,7 @@ export function InvestigationsPage({
                   </div>
                 )}
 
-                {claim && claim.status === 'approved' && (
+                {claim && (claim.status === 'approved' || claim.status === 'completed') && (
                   <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
                     <div className="flex items-center gap-2 font-bold text-emerald-950">
                       <KeyRound className="h-4 w-4" />
@@ -358,7 +376,7 @@ export function InvestigationsPage({
                         {claim.handoverUsedAt
                           ? 'Step 3 Complete: Item recovered via single-use handover code.'
                           : `Step 3: Ownership approved · Handover code ${
-                              issuedCodeBanner[claim.id] || claim.handoverCodeHint || 'issued'
+                              revealedCode[claim.id] || claim.handoverCodeHint || 'issued'
                             }`}
                       </span>
                     </div>
@@ -366,6 +384,29 @@ export function InvestigationsPage({
                       Safe recovery rule: Meet in a staffed public location or institutional helpdesk
                       during daylight hours. Never pay money to retrieve lost property.
                     </p>
+                    {!claim.handoverUsedAt && claim.isClaimant && (
+                      <div className="space-y-1" role="status" aria-live="polite">
+                        <button
+                          type="button"
+                          disabled={busyId === claim.id}
+                          onClick={() => void handleRevealCode(claim.id)}
+                          className="min-h-[38px] rounded-lg border border-emerald-700 bg-white px-4 py-1.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100"
+                        >
+                          Reveal my handover code
+                        </button>
+                        {revealedCode[claim.id] && (
+                          <p className="text-xs text-emerald-950">
+                            Show this code to the finder in person only:{' '}
+                            <strong className="font-mono text-sm">{revealedCode[claim.id]}</strong>
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {!claim.handoverUsedAt && !claim.isClaimant && (
+                      <p className="text-xs text-emerald-900">
+                        Ask the owner to show you their handover code in person, then enter it below to confirm.
+                      </p>
+                    )}
                     {!claim.handoverUsedAt && (
                       <div className="flex flex-wrap gap-2">
                         <input
@@ -373,7 +414,7 @@ export function InvestigationsPage({
                           onChange={(e) =>
                             setHandoverInput((prev) => ({ ...prev, [claim.id]: e.target.value }))
                           }
-                          placeholder="Enter handover code (e.g. RF-123-ABCD)"
+                          placeholder="Enter handover code (e.g. RF-123-AB12CD)"
                           aria-label="Single-use handover code"
                           className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-sm"
                         />

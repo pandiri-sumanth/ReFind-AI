@@ -5,12 +5,14 @@ import { analyzeItemImage } from '../agents/visionAgent.js';
 import { imageUpload } from '../middleware/upload.js';
 import type { StorageAdapter } from '../storage/index.js';
 import { generateId } from '../utils/crypto.js';
+import { enforceQuota } from '../utils/quota.js';
 
 export function createAssistantRouter(storage: StorageAdapter): Router {
   const router = Router();
 
   router.post('/assistant/chat', imageUpload.single('image'), async (req, res, next) => {
     try {
+      if (!(await enforceQuota(storage, req, res, 'assistantChat'))) return;
       let history: Array<{ role: 'user' | 'assistant'; content: string }> | undefined;
       if (typeof req.body?.history === 'string') {
         try {
@@ -76,6 +78,7 @@ export function createAssistantRouter(storage: StorageAdapter): Router {
 
   router.post('/vision/analyze', imageUpload.single('image'), async (req, res, next) => {
     try {
+      if (!(await enforceQuota(storage, req, res, 'visionAnalyze'))) return;
       const file = req.file;
       if (!file) {
         res.status(400).json({ error: 'Please upload an image file (JPEG, PNG, or WebP).' });

@@ -18,11 +18,15 @@ export function createStorage(): StorageAdapter {
     });
   }
 
-  // On Vercel serverless, filesystem is read-only; never write .local-data in production
+  // On Vercel serverless the filesystem is read-only and memory is per-instance: a silent fallback
+  // would lose every report between cold starts. Refuse unless explicitly opted in (demo/preview).
   if (config.isVercel) {
-    console.warn(
-      '[storage] Running on Vercel without Firestore credentials; falling back to ephemeral in-memory store.',
-    );
+    if (!config.allowEphemeralStorage) {
+      throw new Error(
+        '[storage] Firestore credentials are missing on Vercel. Refusing to use volatile in-memory storage (set ALLOW_EPHEMERAL_STORAGE=true to override for previews).',
+      );
+    }
+    console.warn('[storage] ALLOW_EPHEMERAL_STORAGE=true: using volatile in-memory store.');
     return new LocalStore('', { inMemoryOnly: true, seedDemo: config.seedDemoData });
   }
 

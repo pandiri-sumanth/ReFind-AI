@@ -3,6 +3,7 @@ import { recoverSessionSchema, registerRecoverySchema } from '../../shared/schem
 import { config } from '../config.js';
 import { setSessionCookie, toPublicSession } from '../middleware/session.js';
 import type { StorageAdapter } from '../storage/index.js';
+import { enforceQuota } from '../utils/quota.js';
 import { generateId, hashSecret, signSessionToken, verifySecret } from '../utils/crypto.js';
 
 export function createSessionRouter(storage: StorageAdapter): Router {
@@ -80,6 +81,19 @@ export function createSessionRouter(storage: StorageAdapter): Router {
       const parsed = recoverSessionSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid recovery credentials' });
+        return;
+      }
+
+      // Persistent brute-force protection: per session, per IP and per handle.
+      if (
+        !(await enforceQuota(
+          storage,
+          req,
+          res,
+          'recoverAttempt',
+          parsed.data.recoveryHandle.trim().toLowerCase(),
+        ))
+      ) {
         return;
       }
 

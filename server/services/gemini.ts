@@ -9,6 +9,14 @@ export interface GeminiJsonResult<T> {
   error?: string;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Gemini request timed out')), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 class GeminiService {
   private client: GoogleGenAI | null = null;
 
@@ -57,7 +65,14 @@ class GeminiService {
     );
 
     let lastError = 'Unknown Gemini error';
+    const deadline = Date.now() + config.geminiTimeoutMs * 2; // overall budget across fallbacks
     for (const modelName of candidates) {
+      if (Date.now() >= deadline) {
+        lastError = 'Gemini request budget exhausted.';
+        break;
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), config.geminiTimeoutMs);
       try {
         const parts: Array<
           { text: string } | { inlineData: { mimeType: string; data: string } }
@@ -74,15 +89,19 @@ class GeminiService {
           }
         }
 
-        const response = await client.models.generateContent({
+        const response = await withTimeout(
+          client.models.generateContent({
           model: modelName,
           contents: [{ role: 'user', parts }],
           config: {
             systemInstruction: options.systemInstruction,
             responseMimeType: 'application/json',
             temperature: options.temperature ?? 0.2,
+            abortSignal: controller.signal,
           },
-        });
+        }),
+          config.geminiTimeoutMs,
+        );
 
         const rawText = response.text?.trim();
         if (!rawText) {
@@ -111,6 +130,7 @@ class GeminiService {
         console.warn(`[gemini:${modelName}] Request failed:`, message);
         // Retry next fallback model only on transient 503/429 or deprecated 404 model errors
         if (
+          !message.includes('timed out') &&
           !message.includes('503') &&
           !message.includes('429') &&
           !message.includes('404') &&
@@ -119,6 +139,8 @@ class GeminiService {
         ) {
           return { ok: false, configured: true, error: message };
         }
+      } finally {
+        clearTimeout(timer);
       }
     }
 

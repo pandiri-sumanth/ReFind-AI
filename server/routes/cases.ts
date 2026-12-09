@@ -4,10 +4,12 @@ import { createBatchCasesSchema, createCaseItemSchema } from '../../shared/schem
 import type { CaseRecord, ImageAttachment } from '../../shared/types.js';
 import { generatePoliceComplaintDraft } from '../agents/authorityAgent.js';
 import { coordinateNewCase } from '../agents/coordinator.js';
+import { assessCaseSafety } from '../agents/trustSafetyAgent.js';
 import { runMatchingForCase } from '../agents/matchingAgent.js';
 import { imageUpload } from '../middleware/upload.js';
 import type { StorageAdapter } from '../storage/index.js';
 import { generateCaseCode, generateId } from '../utils/crypto.js';
+import { enforceQuota } from '../utils/quota.js';
 import { toPublicCaseView } from '../utils/sanitize.js';
 
 const updateStatusSchema = z.object({
@@ -97,6 +99,7 @@ export function createCasesRouter(storage: StorageAdapter): Router {
   router.post('/cases', imageUpload.array('images', 3), async (req, res, next) => {
     try {
       const session = req.sessionRecord!;
+      if (!(await enforceQuota(storage, req, res, 'createCase'))) return;
       const files = (req.files as Express.Multer.File[] | undefined) || [];
       const totalImageBytes = files.reduce((sum, f) => sum + f.size, 0);
       if (totalImageBytes > 650 * 1024) {
@@ -207,6 +210,31 @@ export function createCasesRouter(storage: StorageAdapter): Router {
         return;
       }
 
+      // Evidence must not change while a claim is in flight, after allocation, or once closed/flagged.
+      if (['verification_pending', 'verified', 'recovered', 'closed', 'flagged'].includes(record.status)) {
+        res.status(409).json({
+          error: `This case is ${record.status.replace(/_/g, ' ')} and can no longer be edited.`,
+        });
+        return;
+      }
+
+      // Edits go through the same Trust & Safety policy as new reports.
+      const mergedForSafety = { ...record, ...parsed.data };
+      const safety = assessCaseSafety(
+        {
+          type: mergedForSafety.type,
+          title: mergedForSafety.title,
+          description: mergedForSafety.description,
+          locationText: mergedForSafety.locationText,
+          ownerSessionId: mergedForSafety.ownerSessionId,
+        },
+        (await storage.listCases()).filter((c) => c.id !== record.id),
+      );
+      if (safety.flagged && !safety.duplicateOfCaseId) {
+        res.status(422).json({ error: safety.flagReason || 'This edit was blocked by Trust & Safety policy.' });
+        return;
+      }
+
       Object.assign(record, parsed.data);
       record.updatedAt = new Date().toISOString();
       await storage.saveCase(record);
@@ -251,7 +279,29 @@ export function createCasesRouter(storage: StorageAdapter): Router {
         return;
       }
 
-      record.status = parsed.data.status;
+      // Workflow statuses (match_found, verification_pending, verified, recovered, flagged) are
+      // owned by the agents and the claim state machine; owners may only close or reopen a case.
+      const target = parsed.data.status;
+      if (target !== 'closed' && target !== 'investigating') {
+        res.status(403).json({
+          error: `Status "${target}" is managed automatically by the verification workflow.`,
+        });
+        return;
+      }
+      if (record.status === 'flagged' || record.status === 'recovered') {
+        res.status(409).json({ error: `A ${record.status} case cannot be changed manually.` });
+        return;
+      }
+      if (target === 'closed' && (record.status === 'verification_pending' || record.status === 'verified')) {
+        res.status(409).json({ error: 'Resolve the active ownership claim before closing this case.' });
+        return;
+      }
+      if (target === 'investigating' && record.status !== 'reported' && record.status !== 'closed' && record.status !== 'investigating') {
+        res.status(409).json({ error: `A case in "${record.status}" cannot be reopened manually.` });
+        return;
+      }
+
+      record.status = target;
       record.updatedAt = new Date().toISOString();
       await storage.saveCase(record);
 
@@ -279,11 +329,12 @@ export function createCasesRouter(storage: StorageAdapter): Router {
         res.status(404).json({ error: 'Case not found.' });
         return;
       }
-      if (record.ownerSessionId !== sessionId && !record.isDemoSeed) {
+      if (record.ownerSessionId !== sessionId) {
         res.status(403).json({ error: 'Only the case owner can generate a complaint draft.' });
         return;
       }
 
+      if (!(await enforceQuota(storage, req, res, 'policeDraft'))) return;
       const parsed = policeDraftSchema.safeParse(req.body || {});
       const draft = await generatePoliceComplaintDraft(
         record,

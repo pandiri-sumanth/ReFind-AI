@@ -7,7 +7,7 @@ import type {
   NotificationRecord,
   SessionRecord,
 } from '../../shared/types.js';
-import type { StorageAdapter } from './interface.js';
+import type { Mutation, StorageAdapter } from './interface.js';
 
 export interface FirestoreOptions {
   serviceAccountJson?: string;
@@ -102,6 +102,38 @@ export class FirestoreStore implements StorageAdapter {
     return record;
   }
 
+  async mutateCase<T>(caseId: string, fn: Mutation<CaseRecord, T>): Promise<T | null> {
+    const ref = this.db.collection('rf_cases').doc(caseId);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const { next, result } = fn(snap.data() as CaseRecord);
+      if (next) tx.set(ref, next);
+      return result;
+    });
+  }
+
+  async listMatchesForCase(caseId: string): Promise<MatchRecord[]> {
+    const col = this.db.collection('rf_matches');
+    const [asLost, asFound] = await Promise.all([
+      col.where('lostCaseId', '==', caseId).limit(100).get(),
+      col.where('foundCaseId', '==', caseId).limit(100).get(),
+    ]);
+    const byId = new Map<string, MatchRecord>();
+    for (const d of [...asLost.docs, ...asFound.docs]) byId.set(d.id, d.data() as MatchRecord);
+    return [...byId.values()];
+  }
+
+  async createMatchIfAbsent(match: MatchRecord): Promise<boolean> {
+    try {
+      await this.db.collection('rf_matches').doc(match.id).create(match);
+      return true;
+    } catch (err) {
+      if ((err as { code?: number }).code === 6 /* ALREADY_EXISTS */) return false;
+      throw err;
+    }
+  }
+
   async listMatches(): Promise<MatchRecord[]> {
     const snap = await this.db.collection('rf_matches').orderBy('score', 'desc').limit(200).get();
     return snap.docs.map((d) => d.data() as MatchRecord);
@@ -130,6 +162,40 @@ export class FirestoreStore implements StorageAdapter {
   async saveClaim(claim: ClaimRecord): Promise<ClaimRecord> {
     await this.db.collection('rf_claims').doc(claim.id).set(claim);
     return claim;
+  }
+
+  async createClaimIfAbsent(claim: ClaimRecord): Promise<boolean> {
+    try {
+      await this.db.collection('rf_claims').doc(claim.id).create(claim);
+      return true;
+    } catch (err) {
+      if ((err as { code?: number }).code === 6 /* ALREADY_EXISTS */) return false;
+      throw err;
+    }
+  }
+
+  async mutateClaim<T>(claimId: string, fn: Mutation<ClaimRecord, T>): Promise<T | null> {
+    const ref = this.db.collection('rf_claims').doc(claimId);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const { next, result } = fn(snap.data() as ClaimRecord);
+      if (next) tx.set(ref, next);
+      return result;
+    });
+  }
+
+  async consumeQuota(key: string, limit: number, windowMs: number): Promise<{ allowed: boolean }> {
+    const windowStart = Math.floor(Date.now() / windowMs);
+    const safeKey = key.replace(/[^a-zA-Z0-9_:.-]/g, '_').slice(0, 200);
+    const ref = this.db.collection('rf_quotas').doc(`${safeKey}:${windowStart}`);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const count = snap.exists ? ((snap.data() as { count: number }).count ?? 0) : 0;
+      if (count >= limit) return { allowed: false };
+      tx.set(ref, { count: count + 1, expiresAt: new Date((windowStart + 2) * windowMs) });
+      return { allowed: true };
+    });
   }
 
   async listNotifications(sessionId: string): Promise<NotificationRecord[]> {
