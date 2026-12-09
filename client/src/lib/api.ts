@@ -1,10 +1,61 @@
 import type {
   AgentTimelineEvent,
+  ClaimRecord,
   HealthResponse,
+  MatchRecord,
   NotificationRecord,
   PublicCaseView,
   PublicSessionView,
+  VisionAnalysis,
 } from '@shared/types';
+
+export interface AssistantResponse {
+  reply: string;
+  detectedLanguage: string;
+  intent: string;
+  urgency: string;
+  knownInformation: string[];
+  missingInformation: string[];
+  followUpQuestions: string[];
+  safetyAlerts: string[];
+  recommendedActions: Array<{
+    label: string;
+    actionType:
+      | 'create_lost'
+      | 'create_found'
+      | 'open_authority'
+      | 'open_access'
+      | 'open_cases'
+      | 'open_investigations';
+  }>;
+  draftItems: Array<{
+    type: 'lost' | 'found';
+    title: string;
+    category: string;
+    color: string;
+    brand: string;
+    description: string;
+    locationText: string;
+    incidentTimeText: string;
+    isSuspectedTheft: boolean;
+  }>;
+  visionAnalysis?: VisionAnalysis;
+  source: 'gemini' | 'deterministic_fallback';
+}
+
+export interface EnrichedMatch {
+  match: MatchRecord;
+  lostCase: PublicCaseView;
+  foundCase: PublicCaseView;
+  claim: Omit<ClaimRecord, 'handoverCodeHash'> | null;
+}
+
+export interface PoliceComplaintDraft {
+  subject: string;
+  draftText: string;
+  checklist: string[];
+  source: 'gemini' | 'template';
+}
 
 const TOKEN_STORAGE_KEY = 'refind_session_token';
 
@@ -59,15 +110,6 @@ export const api = {
     return res;
   },
 
-  async newGuestSession(): Promise<{ session: PublicSessionView; sessionToken?: string }> {
-    const res = await request<{ session: PublicSessionView; sessionToken?: string }>(
-      '/api/session/new-guest',
-      { method: 'POST' },
-    );
-    if (res.sessionToken) setStoredToken(res.sessionToken);
-    return res;
-  },
-
   setRecoveryCredential(payload: {
     recoveryHandle: string;
     recoveryPassphrase: string;
@@ -97,6 +139,23 @@ export const api = {
     return res;
   },
 
+  assistantChat(payload: {
+    message: string;
+    language?: string;
+    history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+    image?: File | null;
+  }): Promise<AssistantResponse> {
+    const fd = new FormData();
+    fd.set('message', payload.message);
+    if (payload.language) fd.set('language', payload.language);
+    if (payload.history) fd.set('history', JSON.stringify(payload.history));
+    if (payload.image) fd.set('image', payload.image);
+    return request<AssistantResponse>('/api/assistant/chat', {
+      method: 'POST',
+      body: fd,
+    });
+  },
+
   listCases(params?: {
     mine?: boolean;
     type?: 'lost' | 'found';
@@ -110,26 +169,80 @@ export const api = {
     return request<{ cases: PublicCaseView[] }>(`/api/cases${suffix}`);
   },
 
-  createCase(formData: FormData): Promise<{ cases: PublicCaseView[] }> {
-    return request<{ cases: PublicCaseView[] }>('/api/cases', {
+  createCase(formData: FormData): Promise<{ cases: PublicCaseView[]; matchesCreated?: number }> {
+    return request<{ cases: PublicCaseView[]; matchesCreated?: number }>('/api/cases', {
       method: 'POST',
       body: formData,
     });
   },
 
-  createBatchCases(items: Array<Record<string, unknown>>): Promise<{ cases: PublicCaseView[] }> {
-    return request<{ cases: PublicCaseView[] }>('/api/cases', {
+  createBatchCases(
+    items: Array<Record<string, unknown>>,
+  ): Promise<{ cases: PublicCaseView[]; matchesCreated?: number }> {
+    return request<{ cases: PublicCaseView[]; matchesCreated?: number }>('/api/cases', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items }),
     });
   },
 
-  updateCaseStatus(caseId: string, status: string): Promise<{ case: PublicCaseView }> {
-    return request<{ case: PublicCaseView }>(`/api/cases/${encodeURIComponent(caseId)}/status`, {
-      method: 'PATCH',
+  generatePoliceDraft(
+    caseId: string,
+    extraContext?: string,
+  ): Promise<{ draft: PoliceComplaintDraft }> {
+    return request<{ draft: PoliceComplaintDraft }>(
+      `/api/cases/${encodeURIComponent(caseId)}/police-draft`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ extraContext }),
+      },
+    );
+  },
+
+  listMatches(): Promise<{ matches: EnrichedMatch[] }> {
+    return request<{ matches: EnrichedMatch[] }>('/api/matches');
+  },
+
+  runMatchingSweep(): Promise<{ ok: boolean; activeCases: number }> {
+    return request<{ ok: boolean; activeCases: number }>('/api/matches/run', { method: 'POST' });
+  },
+
+  startClaim(matchId: string): Promise<{ claim: Omit<ClaimRecord, 'handoverCodeHash'> }> {
+    return request(`/api/matches/${encodeURIComponent(matchId)}/claim`, { method: 'POST' });
+  },
+
+  submitClaimAnswers(
+    claimId: string,
+    answers: string[],
+  ): Promise<{ claim: Omit<ClaimRecord, 'handoverCodeHash'> }> {
+    return request(`/api/claims/${encodeURIComponent(claimId)}/submit-answers`, {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ answers }),
+    });
+  },
+
+  decideClaim(
+    claimId: string,
+    decision: 'approved' | 'rejected',
+    reviewerNote?: string,
+  ): Promise<{ claim: Omit<ClaimRecord, 'handoverCodeHash'>; handoverCode?: string }> {
+    return request(`/api/claims/${encodeURIComponent(claimId)}/decide`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision, reviewerNote }),
+    });
+  },
+
+  completeHandover(
+    claimId: string,
+    code: string,
+  ): Promise<{ ok: boolean; claim: Omit<ClaimRecord, 'handoverCodeHash'> }> {
+    return request(`/api/claims/${encodeURIComponent(claimId)}/complete-handover`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
     });
   },
 

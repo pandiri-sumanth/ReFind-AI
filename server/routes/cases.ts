@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { createBatchCasesSchema, createCaseItemSchema } from '../../shared/schemas.js';
 import type { CaseRecord, ImageAttachment } from '../../shared/types.js';
+import { generatePoliceComplaintDraft } from '../agents/authorityAgent.js';
+import { coordinateNewCase } from '../agents/coordinator.js';
 import { imageUpload } from '../middleware/upload.js';
 import type { StorageAdapter } from '../storage/index.js';
 import { generateCaseCode, generateId } from '../utils/crypto.js';
@@ -19,30 +21,14 @@ const updateStatusSchema = z.object({
   ]),
 });
 
+const policeDraftSchema = z.object({
+  extraContext: z.string().trim().max(1000).optional(),
+});
+
 function parseBooleanFlag(val: unknown): boolean {
   if (typeof val === 'boolean') return val;
   if (typeof val === 'string') return val === 'true' || val === '1';
   return false;
-}
-
-function detectDuplicateCase(
-  candidate: { type: string; title: string; locationText: string; ownerSessionId: string },
-  existing: CaseRecord[],
-): CaseRecord | undefined {
-  const normTitle = candidate.title.trim().toLowerCase();
-  const normLoc = candidate.locationText.trim().toLowerCase();
-  const twelveHoursMs = 12 * 3600 * 1000;
-  const now = Date.now();
-
-  return existing.find((c) => {
-    if (c.ownerSessionId !== candidate.ownerSessionId) return false;
-    if (c.type !== candidate.type) return false;
-    if (now - new Date(c.createdAt).getTime() > twelveHoursMs) return false;
-    return (
-      c.title.trim().toLowerCase() === normTitle &&
-      c.locationText.trim().toLowerCase() === normLoc
-    );
-  });
 }
 
 export function createCasesRouter(storage: StorageAdapter): Router {
@@ -53,6 +39,7 @@ export function createCasesRouter(storage: StorageAdapter): Router {
       const sessionId = req.sessionRecord!.sessionId;
       const mineOnly = req.query.mine === 'true';
       const typeFilter = req.query.type === 'lost' || req.query.type === 'found' ? req.query.type : null;
+      const flaggedOnly = req.query.flagged === 'true';
       const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
 
       let cases = await storage.listCases();
@@ -61,6 +48,9 @@ export function createCasesRouter(storage: StorageAdapter): Router {
       }
       if (typeFilter) {
         cases = cases.filter((c) => c.type === typeFilter);
+      }
+      if (flaggedOnly) {
+        cases = cases.filter((c) => c.status === 'flagged');
       }
       if (q) {
         cases = cases.filter((c) =>
@@ -106,7 +96,6 @@ export function createCasesRouter(storage: StorageAdapter): Router {
         dataUrl: `data:${f.mimetype};base64,${f.buffer.toString('base64')}`,
       }));
 
-      // Support either batch JSON ({ items: [...] }) or single multipart/JSON payload
       let parsedItems: Array<z.infer<typeof createCaseItemSchema>> = [];
       if (Array.isArray(req.body?.items)) {
         const batch = createBatchCasesSchema.safeParse(req.body);
@@ -129,20 +118,11 @@ export function createCasesRouter(storage: StorageAdapter): Router {
 
       const existingCases = await storage.listCases();
       const createdCases: CaseRecord[] = [];
+      let totalMatchesCreated = 0;
       const now = new Date().toISOString();
 
       for (let i = 0; i < parsedItems.length; i++) {
         const item = parsedItems[i];
-        const duplicate = detectDuplicateCase(
-          {
-            type: item.type,
-            title: item.title,
-            locationText: item.locationText,
-            ownerSessionId: session.sessionId,
-          },
-          existingCases,
-        );
-
         const caseId = generateId('case');
         const caseCode = generateCaseCode(item.type);
 
@@ -150,7 +130,7 @@ export function createCasesRouter(storage: StorageAdapter): Router {
           id: caseId,
           caseCode,
           type: item.type,
-          status: duplicate ? 'flagged' : 'reported',
+          status: 'reported',
           title: item.title,
           category: item.category,
           description: item.description,
@@ -170,50 +150,19 @@ export function createCasesRouter(storage: StorageAdapter): Router {
           reporterLabel: item.assistedForName
             ? `Assisted report for ${item.assistedForName}`
             : session.displayName,
-          ...(duplicate
-            ? {
-                flagReason: `Possible duplicate of ${duplicate.caseCode} submitted recently.`,
-                duplicateOfCaseId: duplicate.id,
-              }
-            : {}),
           createdAt: now,
           updatedAt: now,
         };
 
-        await storage.saveCase(record);
-        existingCases.unshift(record);
-        createdCases.push(record);
-
-        await storage.addTimelineEvent({
-          id: generateId('evt'),
-          caseId: record.id,
-          sessionId: session.sessionId,
-          agent: duplicate ? 'TrustSafetyAgent' : 'ReportingAgent',
-          action: duplicate ? 'duplicate_flagged' : 'case_created',
-          summary: duplicate
-            ? `${record.caseCode} flagged as potential duplicate of ${duplicate.caseCode}.`
-            : `${record.caseCode} (${record.type}: ${record.title}) created and queued for matching.`,
-          timestamp: now,
-        });
-
-        await storage.saveNotification({
-          id: generateId('notif'),
-          sessionId: session.sessionId,
-          caseId: record.id,
-          kind: duplicate ? 'safety_alert' : 'case_created',
-          title: duplicate
-            ? `Duplicate check on ${record.caseCode}`
-            : `Case ${record.caseCode} registered`,
-          message: duplicate
-            ? `This report looks similar to ${duplicate.caseCode}. You can still track both in My Cases.`
-            : `Your ${record.type} report for "${record.title}" is active. Keep your Case Code ${record.caseCode} for tracking.`,
-          read: false,
-          createdAt: now,
-        });
+        const { saved, matchesCreated } = await coordinateNewCase(storage, record, existingCases);
+        existingCases.unshift(saved);
+        createdCases.push(saved);
+        totalMatchesCreated += matchesCreated;
       }
 
       res.status(201).json({
         cases: createdCases.map((c) => toPublicCaseView(c, session.sessionId)),
+        matchesCreated: totalMatchesCreated,
       });
     } catch (err) {
       next(err);
@@ -254,6 +203,41 @@ export function createCasesRouter(storage: StorageAdapter): Router {
       });
 
       res.json({ case: toPublicCaseView(record, sessionId) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/cases/:id/police-draft', async (req, res, next) => {
+    try {
+      const sessionId = req.sessionRecord!.sessionId;
+      const record = await storage.getCase(req.params.id);
+      if (!record) {
+        res.status(404).json({ error: 'Case not found.' });
+        return;
+      }
+      if (record.ownerSessionId !== sessionId && !record.isDemoSeed) {
+        res.status(403).json({ error: 'Only the case owner can generate a complaint draft.' });
+        return;
+      }
+
+      const parsed = policeDraftSchema.safeParse(req.body || {});
+      const draft = await generatePoliceComplaintDraft(
+        record,
+        parsed.success ? parsed.data.extraContext : undefined,
+      );
+
+      await storage.addTimelineEvent({
+        id: generateId('evt'),
+        caseId: record.id,
+        sessionId,
+        agent: 'AuthorityAgent',
+        action: 'complaint_draft_prepared',
+        summary: `Prepared incident complaint draft (${draft.source}) for ${record.caseCode}.`,
+        timestamp: new Date().toISOString(),
+      });
+
+      res.json({ draft });
     } catch (err) {
       next(err);
     }

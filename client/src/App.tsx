@@ -7,7 +7,7 @@ import type {
   PublicSessionView,
 } from '@shared/types';
 import { AppShell, type NavPage } from './components/AppShell';
-import { api } from './lib/api';
+import { api, type EnrichedMatch } from './lib/api';
 import { AccessPage } from './pages/AccessPage';
 import { AuthorityPage } from './pages/AuthorityPage';
 import { CasesPage } from './pages/CasesPage';
@@ -20,6 +20,7 @@ export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [session, setSession] = useState<PublicSessionView | null>(null);
   const [cases, setCases] = useState<PublicCaseView[]>([]);
+  const [matches, setMatches] = useState<EnrichedMatch[]>([]);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [timeline, setTimeline] = useState<AgentTimelineEvent[]>([]);
@@ -34,12 +35,14 @@ export function App() {
       setHealth(h);
       setSession(s.session);
 
-      const [casesRes, notifRes, timelineRes] = await Promise.all([
+      const [casesRes, matchesRes, notifRes, timelineRes] = await Promise.all([
         api.listCases(),
+        api.listMatches(),
         api.listNotifications(),
         api.listTimeline(),
       ]);
       setCases(casesRes.cases);
+      setMatches(matchesRes.matches);
       setNotifications(notifRes.notifications);
       setUnreadCount(notifRes.unreadCount);
       setTimeline(timelineRes.events);
@@ -128,7 +131,12 @@ export function App() {
         />
       )}
       {page === 'investigations' && (
-        <InvestigationsPage timeline={timeline} onRefresh={loadWorkspaceData} />
+        <InvestigationsPage
+          matches={matches}
+          cases={cases}
+          timeline={timeline}
+          onRefresh={loadWorkspaceData}
+        />
       )}
       {page === 'authority' && <AuthorityPage cases={cases} />}
       {page === 'access' && (

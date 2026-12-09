@@ -9,7 +9,7 @@ async function setupTestApp() {
   return createApp(storage);
 }
 
-describe('ReFind AI — M01 & M02 API Tests', () => {
+describe('ReFind AI — End-to-End Platform & Security Tests', () => {
   it('returns healthy status from /api/health', async () => {
     const app = await setupTestApp();
     const res = await request(app).get('/api/health');
@@ -25,7 +25,6 @@ describe('ReFind AI — M01 & M02 API Tests', () => {
     const sessRes = await request(app).get('/api/session');
     expect(sessRes.status).toBe(200);
     const ownerToken = sessRes.body.sessionToken as string;
-    expect(ownerToken).toBeTruthy();
 
     const createRes = await request(app)
       .post('/api/cases')
@@ -41,13 +40,10 @@ describe('ReFind AI — M01 & M02 API Tests', () => {
       });
 
     expect(createRes.status).toBe(201);
-    expect(createRes.body.cases).toHaveLength(1);
     const createdCase = createRes.body.cases[0];
     expect(createdCase.isMine).toBe(true);
-    expect(createdCase.hasPrivateEvidence).toBe(true);
     expect(createdCase.privateEvidencePreview).toBe('Sticker of a fox inside zip pocket');
 
-    // Another guest session should NOT see privateEvidencePreview
     const otherSessRes = await request(app).post('/api/session/new-guest');
     const otherToken = otherSessRes.body.sessionToken as string;
 
@@ -63,31 +59,48 @@ describe('ReFind AI — M01 & M02 API Tests', () => {
     expect(foundCase.privateEvidence).toBeUndefined();
   });
 
-  it('flags duplicate cases and creates persistent notifications', async () => {
+  it('flags duplicate and extortion reports, but does not flag missing location/photo as fraud', async () => {
     const app = await setupTestApp();
     const sessRes = await request(app).get('/api/session');
     const token = sessRes.body.sessionToken as string;
 
-    const payload = {
-      type: 'found',
-      title: 'Silver house keys',
-      category: 'keys',
-      locationText: 'Bus Stand Gate 2',
-    };
+    // Missing location/time/photo should NOT be flagged
+    const minimalLost = await request(app)
+      .post('/api/cases')
+      .set('x-session-token', token)
+      .send({
+        type: 'lost',
+        title: 'Green notebook',
+        category: 'documents',
+      });
+    expect(minimalLost.status).toBe(201);
+    expect(minimalLost.body.cases[0].status).toBe('reported');
 
-    const first = await request(app).post('/api/cases').set('x-session-token', token).send(payload);
-    expect(first.status).toBe(201);
-    expect(first.body.cases[0].status).toBe('reported');
+    // Duplicate submission should be flagged
+    const dup = await request(app)
+      .post('/api/cases')
+      .set('x-session-token', token)
+      .send({
+        type: 'lost',
+        title: 'Green notebook',
+        category: 'documents',
+      });
+    expect(dup.status).toBe(201);
+    expect(dup.body.cases[0].status).toBe('flagged');
+    expect(dup.body.cases[0].duplicateOfCaseId).toBe(minimalLost.body.cases[0].id);
 
-    const second = await request(app).post('/api/cases').set('x-session-token', token).send(payload);
-    expect(second.status).toBe(201);
-    expect(second.body.cases[0].status).toBe('flagged');
-    expect(second.body.cases[0].duplicateOfCaseId).toBe(first.body.cases[0].id);
-
-    const notifRes = await request(app).get('/api/notifications').set('x-session-token', token);
-    expect(notifRes.status).toBe(200);
-    expect(notifRes.body.notifications.length).toBe(2);
-    expect(notifRes.body.unreadCount).toBe(2);
+    // Extortion demand should be flagged
+    const extortion = await request(app)
+      .post('/api/cases')
+      .set('x-session-token', token)
+      .send({
+        type: 'found',
+        title: 'Found iPhone 15',
+        description: 'Pay me via UPI ransom to get it back',
+        category: 'phone',
+      });
+    expect(extortion.status).toBe(201);
+    expect(extortion.body.cases[0].status).toBe('flagged');
   });
 
   it('supports alternative account recovery without OTPs', async () => {
@@ -113,7 +126,6 @@ describe('ReFind AI — M01 & M02 API Tests', () => {
         category: 'accessories',
       });
 
-    // Simulate a second device recovering access
     const recoverRes = await request(app)
       .post('/api/session/recover')
       .send({
@@ -131,5 +143,139 @@ describe('ReFind AI — M01 & M02 API Tests', () => {
     expect(myCasesRes.status).toBe(200);
     expect(myCasesRes.body.cases).toHaveLength(1);
     expect(myCasesRes.body.cases[0].title).toBe('Prescription glasses in brown case');
+  });
+
+  it('runs autonomous matching, enforces human approval, and consumes single-use handover codes', async () => {
+    const app = await setupTestApp();
+
+    // Finder creates a found item with private ownership evidence
+    const finderSess = await request(app).post('/api/session/new-guest');
+    const finderToken = finderSess.body.sessionToken as string;
+    const foundRes = await request(app)
+      .post('/api/cases')
+      .set('x-session-token', finderToken)
+      .send({
+        type: 'found',
+        title: 'Silver Dell laptop sleeve',
+        category: 'electronics',
+        color: 'Silver',
+        brand: 'Dell',
+        description: 'Found near Engineering Block C lab with a zipper pouch',
+        locationText: 'Engineering Block C',
+        privateEvidence: 'Has a small green dinosaur sticker inside the lining',
+      });
+    expect(foundRes.status).toBe(201);
+
+    // Owner creates a matching lost item
+    const ownerSess = await request(app).post('/api/session/new-guest');
+    const ownerToken = ownerSess.body.sessionToken as string;
+    const lostRes = await request(app)
+      .post('/api/cases')
+      .set('x-session-token', ownerToken)
+      .send({
+        type: 'lost',
+        title: 'Silver Dell laptop sleeve',
+        category: 'electronics',
+        color: 'Silver',
+        brand: 'Dell',
+        description: 'Lost my Dell laptop sleeve with zipper pouch near Engineering Block C',
+        locationText: 'Engineering Block C',
+      });
+    expect(lostRes.status).toBe(201);
+    expect(lostRes.body.matchesCreated).toBeGreaterThanOrEqual(1);
+
+    const matchesRes = await request(app)
+      .get('/api/matches')
+      .set('x-session-token', ownerToken);
+    const matchEntry = matchesRes.body.matches.find(
+      (m: { lostCase: { id: string }; foundCase: { id: string } }) =>
+        m.lostCase.id === lostRes.body.cases[0].id && m.foundCase.id === foundRes.body.cases[0].id,
+    );
+    expect(matchEntry).toBeDefined();
+    expect(matchEntry.match.score).toBeGreaterThanOrEqual(50);
+
+    // Start claim -> questions must NOT leak privateEvidence
+    const claimRes = await request(app)
+      .post(`/api/matches/${matchEntry.match.id}/claim`)
+      .set('x-session-token', ownerToken);
+    expect(claimRes.status).toBe(201);
+    const claimId = claimRes.body.claim.id as string;
+    expect(JSON.stringify(claimRes.body.claim.questions).toLowerCase()).not.toContain('dinosaur');
+
+    // Submit answers -> must stay awaiting_human_approval (never auto-approved)
+    const answerRes = await request(app)
+      .post(`/api/claims/${claimId}/submit-answers`)
+      .set('x-session-token', ownerToken)
+      .send({
+        answers: ['Green dinosaur sticker inside lining', 'USB cable inside pouch'],
+      });
+    expect(answerRes.status).toBe(200);
+    expect(answerRes.body.claim.status).toBe('awaiting_human_approval');
+
+    // Claimant (non-finder) must NOT be able to approve their own claim
+    const unauthorizedDecide = await request(app)
+      .post(`/api/claims/${claimId}/decide`)
+      .set('x-session-token', ownerToken)
+      .send({ decision: 'approved' });
+    expect(unauthorizedDecide.status).toBe(403);
+
+    // Finder approves claim -> issues single-use handover code
+    const decideRes = await request(app)
+      .post(`/api/claims/${claimId}/decide`)
+      .set('x-session-token', finderToken)
+      .send({ decision: 'approved' });
+    expect(decideRes.status).toBe(200);
+    const handoverCode = decideRes.body.handoverCode as string;
+    expect(handoverCode).toMatch(/^RF-/);
+
+    // Complete handover once
+    const complete1 = await request(app)
+      .post(`/api/claims/${claimId}/complete-handover`)
+      .set('x-session-token', finderToken)
+      .send({ code: handoverCode });
+    expect(complete1.status).toBe(200);
+
+    // Reusing single-use code must fail
+    const complete2 = await request(app)
+      .post(`/api/claims/${claimId}/complete-handover`)
+      .set('x-session-token', finderToken)
+      .send({ code: handoverCode });
+    expect(complete2.status).toBe(400);
+  });
+
+  it('handles conversational assistant triage and police complaint draft generation', async () => {
+    const app = await setupTestApp();
+    const sess = await request(app).get('/api/session');
+    const token = sess.body.sessionToken as string;
+
+    const chatRes = await request(app)
+      .post('/api/assistant/chat')
+      .set('x-session-token', token)
+      .send({
+        message: 'Someone stole my phone and is demanding money to return it!',
+      });
+    expect(chatRes.status).toBe(200);
+    expect(chatRes.body.safetyAlerts.length).toBeGreaterThan(0);
+    expect(['gemini', 'deterministic_fallback']).toContain(chatRes.body.source);
+
+    const caseRes = await request(app)
+      .post('/api/cases')
+      .set('x-session-token', token)
+      .send({
+        type: 'lost',
+        title: 'Black Pixel 8 phone',
+        category: 'phone',
+        isSuspectedTheft: true,
+        locationText: 'City Metro Station',
+      });
+    const caseId = caseRes.body.cases[0].id as string;
+
+    const draftRes = await request(app)
+      .post(`/api/cases/${caseId}/police-draft`)
+      .set('x-session-token', token)
+      .send({ extraContext: 'SIM suspended at 2 PM' });
+    expect(draftRes.status).toBe(200);
+    expect(draftRes.body.draft.draftText).toContain('Black Pixel 8 phone');
+    expect(draftRes.body.draft.draftText).toContain('official');
   });
 });

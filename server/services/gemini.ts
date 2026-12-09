@@ -35,7 +35,7 @@ class GeminiService {
   async generateStructuredJson<T>(options: {
     systemInstruction: string;
     userPrompt: string;
-    schema: z.ZodType<T>;
+    schema: z.ZodType<T, z.ZodTypeDef, unknown>;
     images?: Array<{ mimeType: string; base64Data: string }>;
     temperature?: number;
   }): Promise<GeminiJsonResult<T>> {

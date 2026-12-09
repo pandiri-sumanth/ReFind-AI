@@ -7,8 +7,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
 import { createSessionMiddleware } from './middleware/session.js';
+import { createAssistantRouter } from './routes/assistant.js';
 import { createCasesRouter } from './routes/cases.js';
 import { createHealthRouter } from './routes/health.js';
+import { createMatchesRouter } from './routes/matches.js';
 import { createNotificationsRouter } from './routes/notifications.js';
 import { createSessionRouter } from './routes/session.js';
 import { createTimelineRouter } from './routes/timeline.js';
@@ -55,7 +57,9 @@ export function createApp(storage: StorageAdapter) {
   // Session-authenticated API routes
   app.use('/api', createSessionMiddleware(storage));
   app.use('/api', createSessionRouter(storage));
+  app.use('/api', createAssistantRouter(storage));
   app.use('/api', createCasesRouter(storage));
+  app.use('/api', createMatchesRouter(storage));
   app.use('/api', createNotificationsRouter(storage));
   app.use('/api', createTimelineRouter(storage));
 
