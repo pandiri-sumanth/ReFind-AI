@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+:root {
+  --rf-bg: #f7f8fa;
+  --rf-surface: #ffffff;
+  --rf-border: #e0e6ec;
+  --rf-navy: #123a55;
+  --rf-ink: #182638;
+  --rf-muted: #516276;
+  --rf-teal: #08695e;
+  --rf-teal-bright: #008675;
+  --rf-teal-soft: #e5f3f0;
+  --rf-focus: #4389d9;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background-color: var(--rf-bg);
+  color: var(--rf-ink);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 3px solid var(--rf-focus);
+  outline-offset: 2px;
+}

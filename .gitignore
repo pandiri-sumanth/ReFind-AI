@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.local
+.local-data/
+uploads/
+coverage/
+*.log
+.DS_Store
+Thumbs.db
