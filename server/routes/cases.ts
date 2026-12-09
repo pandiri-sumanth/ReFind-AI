@@ -158,7 +158,7 @@ export function createCasesRouter(storage: StorageAdapter): Router {
           locationText: item.locationText || 'Unknown / not sure',
           areaHint: item.areaHint,
           incidentTimeText: item.incidentTimeText || 'Approximate / unknown',
-          incidentTimestamp: item.incidentTimestamp || now,
+          incidentTimestamp: item.incidentTimestamp || '',
           urgency: item.isSuspectedTheft && item.urgency === 'medium' ? 'high' : item.urgency,
           isSuspectedTheft: item.isSuspectedTheft,
           assistedForName: item.assistedForName || undefined,

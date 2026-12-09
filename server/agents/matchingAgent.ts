@@ -102,31 +102,33 @@ export function computeDeterministicMatch(
     );
   }
 
-  // 5. Temporal proximity (0..10)
-  let timeScore = 4; // neutral default when timestamps are vague
-  const lostMs = Date.parse(lost.incidentTimestamp || lost.createdAt);
-  const foundMs = Date.parse(found.incidentTimestamp || found.createdAt);
+  // 5. Temporal proximity (0..10) — only award full points when both sides gave explicit timestamps
+  let timeScore = 4; // neutral default when either timestamp is unknown/unspecified
+  const lostMs = lost.incidentTimestamp ? Date.parse(lost.incidentTimestamp) : Number.NaN;
+  const foundMs = found.incidentTimestamp ? Date.parse(found.incidentTimestamp) : Number.NaN;
   if (!Number.isNaN(lostMs) && !Number.isNaN(foundMs)) {
     const diffHours = Math.abs(foundMs - lostMs) / 3600000;
     if (diffHours <= 24) {
       timeScore = 10;
-      explanation.push('Reported within 24 hours of each other.');
+      explanation.push('Reported incident times are within 24 hours of each other.');
     } else if (diffHours <= 72) {
       timeScore = 7;
-      explanation.push('Reported within 3 days of each other.');
+      explanation.push('Reported incident times are within 3 days of each other.');
     } else if (diffHours <= 168) {
       timeScore = 5;
     } else {
       timeScore = 2;
+      discrepancies.push('Reported incident times are more than a week apart.');
     }
   }
 
-  // 6. Vision traits overlap (0..10)
+  // 6. Vision traits overlap (0..10) — works whether both or only one side uploaded a photo
   const lostVision = tokenize(
     lost.images
       .flatMap((i) => [
         i.visionAnalysis?.summary || '',
         ...(i.visionAnalysis?.distinctiveFeatures || []),
+        ...(i.visionAnalysis?.primaryColors || []),
       ])
       .join(' '),
   );
@@ -135,12 +137,25 @@ export function computeDeterministicMatch(
       .flatMap((i) => [
         i.visionAnalysis?.summary || '',
         ...(i.visionAnalysis?.distinctiveFeatures || []),
+        ...(i.visionAnalysis?.primaryColors || []),
       ])
       .join(' '),
   );
-  const visionScore = Math.round(overlapRatio(lostVision, foundVision) * 10);
-  if (visionScore >= 4) {
-    explanation.push('Visual traits extracted from uploaded photos align.');
+
+  let visionRatio = 0;
+  if (lostVision.size > 0 && foundVision.size > 0) {
+    visionRatio = overlapRatio(lostVision, foundVision);
+  } else if (foundVision.size > 0) {
+    const lostText = tokenize(`${lost.title} ${lost.description} ${lost.color} ${lost.brand}`);
+    visionRatio = overlapRatio(foundVision, lostText);
+  } else if (lostVision.size > 0) {
+    const foundText = tokenize(`${found.title} ${found.description} ${found.color} ${found.brand}`);
+    visionRatio = overlapRatio(lostVision, foundText);
+  }
+
+  const visionScore = Math.round(visionRatio * 10);
+  if (visionScore >= 3) {
+    explanation.push('Visual traits extracted from uploaded photo(s) align with item details.');
   }
 
   const breakdown: MatchScoreBreakdown = {

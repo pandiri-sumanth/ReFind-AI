@@ -28,9 +28,26 @@ const handoverSchema = z.object({
   code: z.string().trim().min(4).max(40),
 });
 
-function sanitizeClaim(claim: ClaimRecord) {
+function sanitizeClaim(
+  claim: ClaimRecord,
+  requesterSessionId: string,
+  foundOwnerSessionId: string,
+  isDemoSeed?: boolean,
+) {
   const { handoverCodeHash: _hidden, ...safe } = claim;
-  return safe;
+  const canSeeAnswers =
+    claim.claimantSessionId === requesterSessionId ||
+    foundOwnerSessionId === requesterSessionId ||
+    Boolean(isDemoSeed);
+
+  if (canSeeAnswers) {
+    return safe;
+  }
+  return {
+    ...safe,
+    answers: [],
+    aiAssessment: undefined,
+  };
 }
 
 export function createMatchesRouter(storage: StorageAdapter): Router {
@@ -52,12 +69,21 @@ export function createMatchesRouter(storage: StorageAdapter): Router {
           const lost = caseMap.get(m.lostCaseId);
           const found = caseMap.get(m.foundCaseId);
           if (!lost || !found) return null;
+          const isAuthorized =
+            lost.ownerSessionId === sessionId ||
+            found.ownerSessionId === sessionId ||
+            Boolean(lost.isDemoSeed) ||
+            Boolean(found.isDemoSeed);
+          if (!isAuthorized) return null;
+
           const claim = claims.find((cl) => cl.matchId === m.id);
           return {
             match: m,
             lostCase: toPublicCaseView(lost, sessionId),
             foundCase: toPublicCaseView(found, sessionId),
-            claim: claim ? sanitizeClaim(claim) : null,
+            claim: claim
+              ? sanitizeClaim(claim, sessionId, found.ownerSessionId, found.isDemoSeed)
+              : null,
           };
         })
         .filter(Boolean);
@@ -114,9 +140,21 @@ export function createMatchesRouter(storage: StorageAdapter): Router {
         return;
       }
 
+      if (
+        lostCase.ownerSessionId !== sessionId &&
+        foundCase.ownerSessionId !== sessionId &&
+        !lostCase.isDemoSeed &&
+        !foundCase.isDemoSeed
+      ) {
+        res.status(403).json({ error: 'Only an involved party can initiate verification for this match.' });
+        return;
+      }
+
       const existing = existingClaims.find((c) => c.matchId === match.id);
       if (existing) {
-        res.json({ claim: sanitizeClaim(existing) });
+        res.json({
+          claim: sanitizeClaim(existing, sessionId, foundCase.ownerSessionId, foundCase.isDemoSeed),
+        });
         return;
       }
 
@@ -155,7 +193,9 @@ export function createMatchesRouter(storage: StorageAdapter): Router {
         timestamp: now,
       });
 
-      res.status(201).json({ claim: sanitizeClaim(claim) });
+      res.status(201).json({
+        claim: sanitizeClaim(claim, sessionId, foundCase.ownerSessionId, foundCase.isDemoSeed),
+      });
     } catch (err) {
       next(err);
     }
@@ -225,7 +265,9 @@ export function createMatchesRouter(storage: StorageAdapter): Router {
         message: `A claimant answered verification questions for ${foundCase.title}. Human approval is required before issuing a handover code.`,
       });
 
-      res.json({ claim: sanitizeClaim(claim) });
+      res.json({
+        claim: sanitizeClaim(claim, sessionId, foundCase.ownerSessionId, foundCase.isDemoSeed),
+      });
     } catch (err) {
       next(err);
     }
@@ -297,7 +339,9 @@ export function createMatchesRouter(storage: StorageAdapter): Router {
           timestamp: now,
         });
 
-        res.json({ claim: sanitizeClaim(claim) });
+        res.json({
+        claim: sanitizeClaim(claim, sessionId, foundCase.ownerSessionId, foundCase.isDemoSeed),
+      });
         return;
       }
 
@@ -337,7 +381,7 @@ export function createMatchesRouter(storage: StorageAdapter): Router {
       });
 
       res.json({
-        claim: sanitizeClaim(updatedClaim),
+        claim: sanitizeClaim(updatedClaim, sessionId, foundCase.ownerSessionId, foundCase.isDemoSeed),
         handoverCode: plaintextCode,
       });
     } catch (err) {
@@ -403,7 +447,10 @@ export function createMatchesRouter(storage: StorageAdapter): Router {
         timestamp: now,
       });
 
-      res.json({ ok: true, claim: sanitizeClaim(claim) });
+      res.json({
+        ok: true,
+        claim: sanitizeClaim(claim, sessionId, foundCase?.ownerSessionId || '', foundCase?.isDemoSeed),
+      });
     } catch (err) {
       next(err);
     }

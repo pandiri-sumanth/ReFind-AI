@@ -367,4 +367,62 @@ describe('ReFind AI — End-to-End Platform & Security Tests', () => {
       });
     expect(badUpload.status).toBe(400);
   });
+
+  it('scopes matches and timeline to involved sessions and gives neutral timeScore for unknown timestamps', async () => {
+    const app = await setupTestApp();
+    const finder = await request(app).post('/api/session/new-guest');
+    const finderTok = finder.body.sessionToken as string;
+    const owner = await request(app).post('/api/session/new-guest');
+    const ownerTok = owner.body.sessionToken as string;
+    const bystander = await request(app).post('/api/session/new-guest');
+    const bystanderTok = bystander.body.sessionToken as string;
+
+    await request(app)
+      .post('/api/cases')
+      .set('x-session-token', finderTok)
+      .send({
+        type: 'found',
+        title: 'Scoped Match Titanium Watch',
+        category: 'jewelry_watches',
+        color: 'Silver',
+        locationText: 'Gym Locker',
+      });
+
+    const lostRes = await request(app)
+      .post('/api/cases')
+      .set('x-session-token', ownerTok)
+      .send({
+        type: 'lost',
+        title: 'Scoped Match Titanium Watch',
+        category: 'jewelry_watches',
+        color: 'Silver',
+        locationText: 'Gym Locker',
+      });
+    const lostId = lostRes.body.cases[0].id as string;
+
+    // Owner sees match with neutral timeScore=4 (since no incidentTimestamp was provided)
+    const ownerMatches = await request(app).get('/api/matches').set('x-session-token', ownerTok);
+    const matchEntry = ownerMatches.body.matches.find(
+      (m: { lostCase: { id: string } }) => m.lostCase.id === lostId,
+    );
+    expect(matchEntry).toBeDefined();
+    expect(matchEntry.match.breakdown.timeScore).toBe(4);
+
+    // Bystander must NOT see non-demo match or private case timeline events
+    const bystanderMatches = await request(app)
+      .get('/api/matches')
+      .set('x-session-token', bystanderTok);
+    const leakedMatch = bystanderMatches.body.matches.find(
+      (m: { lostCase: { id: string } }) => m.lostCase.id === lostId,
+    );
+    expect(leakedMatch).toBeUndefined();
+
+    const bystanderTimeline = await request(app)
+      .get('/api/timeline')
+      .set('x-session-token', bystanderTok);
+    const leakedEvent = bystanderTimeline.body.events.find(
+      (e: { caseId?: string }) => e.caseId === lostId,
+    );
+    expect(leakedEvent).toBeUndefined();
+  });
 });
