@@ -16,6 +16,7 @@ import {
 import type { HealthResponse } from '@shared/types';
 import type { NavPage } from '../components/AppShell';
 import { api, type AssistantResponse } from '../lib/api';
+import { compressImageFile } from '../lib/imageCompress';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -245,7 +246,14 @@ export function HomePage({ onNavigate, onStartReportWithDraft, health }: HomePag
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 className="sr-only"
-                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                onChange={(e) => {
+                  const picked = e.target.files?.[0];
+                  if (!picked) {
+                    setSelectedFile(null);
+                    return;
+                  }
+                  void compressImageFile(picked).then(setSelectedFile);
+                }}
               />
             </label>
 

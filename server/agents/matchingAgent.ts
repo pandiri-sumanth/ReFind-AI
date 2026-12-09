@@ -32,8 +32,14 @@ function overlapRatio(a: Set<string>, b: Set<string>): number {
 export function computeDeterministicMatch(
   lost: CaseRecord,
   found: CaseRecord,
-): { breakdown: MatchScoreBreakdown; total: number; explanation: string[] } {
+): {
+  breakdown: MatchScoreBreakdown;
+  total: number;
+  explanation: string[];
+  discrepancies: string[];
+} {
   const explanation: string[] = [];
+  const discrepancies: string[] = [];
 
   // 1. Category (0..25)
   let categoryScore = 0;
@@ -42,6 +48,8 @@ export function computeDeterministicMatch(
     explanation.push(`Both reports share the "${lost.category}" category.`);
   } else if (lost.category === 'other' || found.category === 'other') {
     categoryScore = 8;
+  } else {
+    discrepancies.push(`Categories differ (${lost.category} vs ${found.category}).`);
   }
 
   // 2. Color & Brand (0..15)
@@ -55,12 +63,18 @@ export function computeDeterministicMatch(
   if (overlapRatio(lostColors, foundColors) > 0) {
     colorBrandScore += 9;
     explanation.push('Reported or visual colors align.');
+  } else if (lost.color.trim() && found.color.trim()) {
+    discrepancies.push(`Reported colors differ (${lost.color} vs ${found.color}).`);
   }
   const lostBrand = lost.brand.trim().toLowerCase();
   const foundBrand = found.brand.trim().toLowerCase();
-  if (lostBrand && foundBrand && (lostBrand.includes(foundBrand) || foundBrand.includes(lostBrand))) {
-    colorBrandScore += 6;
-    explanation.push(`Brand matches (${found.brand}).`);
+  if (lostBrand && foundBrand) {
+    if (lostBrand.includes(foundBrand) || foundBrand.includes(lostBrand)) {
+      colorBrandScore += 6;
+      explanation.push(`Brand matches (${found.brand}).`);
+    } else {
+      discrepancies.push(`Brands differ (${lost.brand} vs ${found.brand}).`);
+    }
   }
 
   // 3. Description & Title overlap (0..25)
@@ -79,6 +93,13 @@ export function computeDeterministicMatch(
   const locationScore = Math.round(locRatio * 15);
   if (locationScore >= 5) {
     explanation.push('Reported locations or zones overlap.');
+  } else if (
+    lost.locationText !== 'Unknown / not sure' &&
+    found.locationText !== 'Unknown / not sure'
+  ) {
+    discrepancies.push(
+      `Reported locations do not directly overlap (${lost.locationText} vs ${found.locationText}).`,
+    );
   }
 
   // 5. Temporal proximity (0..10)
@@ -137,7 +158,7 @@ export function computeDeterministicMatch(
     categoryScore + colorBrandScore + descriptionScore + locationScore + timeScore + visionScore,
   );
 
-  return { breakdown, total, explanation };
+  return { breakdown, total, explanation, discrepancies };
 }
 
 const semanticMatchSchema = z.object({
@@ -222,7 +243,7 @@ export async function runMatchingForCase(
     const lost = target.type === 'lost' ? target : other;
     const found = target.type === 'found' ? target : other;
 
-    const { breakdown, total, explanation } = computeDeterministicMatch(lost, found);
+    const { breakdown, total, explanation, discrepancies } = computeDeterministicMatch(lost, found);
     if (total < 32) continue;
 
     let finalScore = total;
@@ -253,6 +274,7 @@ export async function runMatchingForCase(
           confidenceLabel,
           breakdown,
           explanation,
+          discrepancies,
           aiReasoning,
           updatedAt: now,
         }
@@ -264,6 +286,7 @@ export async function runMatchingForCase(
           confidenceLabel,
           breakdown,
           explanation,
+          discrepancies,
           aiReasoning,
           status: 'potential',
           createdAt: now,

@@ -58,6 +58,21 @@ export async function evaluateVerificationAnswers(options: {
   questions: string[];
   answers: string[];
 }): Promise<NonNullable<ClaimRecord['aiAssessment']>> {
+  const combinedAnswers = options.answers.join(' ');
+  const injectionPattern =
+    /\b(ignore previous|system prompt|auto-approve|approve this claim|bypass verification|override)\b/i;
+  if (injectionPattern.test(combinedAnswers)) {
+    return {
+      alignmentSummary:
+        'Suspicious instruction-like text detected in claimant answers; flagged for strict human review.',
+      confidence: 0,
+      concerns: [
+        'Potential prompt-injection or policy-bypass phrasing detected in verification response.',
+      ],
+      recommendation: 'weak_alignment',
+    };
+  }
+
   const referenceEvidence = [
     options.foundCase.privateEvidence || '',
     options.lostCase.privateEvidence || '',

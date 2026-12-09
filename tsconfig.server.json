@@ -12,6 +12,6 @@
     "resolveJsonModule": true,
     "sourceMap": true
   },
-  "include": ["server/**/*", "shared/**/*"],
+  "include": ["api/**/*", "server/**/*", "shared/**/*"],
   "exclude": ["server/**/*.test.ts", "node_modules", "dist"]
 }

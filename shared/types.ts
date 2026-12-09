@@ -165,6 +165,7 @@ export interface MatchRecord {
   confidenceLabel: 'high' | 'medium' | 'low';
   breakdown: MatchScoreBreakdown;
   explanation: string[];
+  discrepancies?: string[];
   aiReasoning?: string;
   status: 'potential' | 'verification_requested' | 'verified' | 'rejected' | 'recovered';
   createdAt: string;

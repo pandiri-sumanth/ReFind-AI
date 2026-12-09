@@ -9,20 +9,52 @@ import type {
 } from '../../shared/types.js';
 import type { StorageAdapter } from './interface.js';
 
+export interface FirestoreOptions {
+  serviceAccountJson?: string;
+  projectId?: string;
+  clientEmail?: string;
+  privateKey?: string;
+  databaseId?: string;
+}
+
+function parseServiceAccount(raw: string): {
+  project_id?: string;
+  client_email?: string;
+  private_key?: string;
+} | null {
+  if (!raw) return null;
+  try {
+    const jsonText = raw.startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8');
+    return JSON.parse(jsonText);
+  } catch (err) {
+    console.error('[firestore] Failed to parse FIREBASE_SERVICE_ACCOUNT_JSON:', err);
+    return null;
+  }
+}
+
 export class FirestoreStore implements StorageAdapter {
   readonly mode = 'firestore' as const;
   private readonly db: Firestore;
 
-  constructor(projectId?: string, databaseId?: string) {
+  constructor(options: FirestoreOptions = {}) {
+    const parsedSa = options.serviceAccountJson ? parseServiceAccount(options.serviceAccountJson) : null;
+    const projectId = parsedSa?.project_id || options.projectId;
+    const clientEmail = parsedSa?.client_email || options.clientEmail;
+    const privateKey = parsedSa?.private_key || options.privateKey;
+
     this.db = new Firestore({
       ...(projectId ? { projectId } : {}),
-      ...(databaseId && databaseId !== '(default)' ? { databaseId } : {}),
+      ...(clientEmail && privateKey
+        ? { credentials: { client_email: clientEmail, private_key: privateKey } }
+        : {}),
+      ...(options.databaseId && options.databaseId !== '(default)'
+        ? { databaseId: options.databaseId }
+        : {}),
       ignoreUndefinedProperties: true,
     });
   }
 
   async init(): Promise<void> {
-    // Lightweight connectivity check without seeding synthetic demo data into production Firestore
     await this.db.listCollections();
   }
 

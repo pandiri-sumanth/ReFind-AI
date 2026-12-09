@@ -9,7 +9,7 @@
 - [x] **M06:** Persistent notifications & safe recovery workflow (single-use handover codes)
 - [x] **M07:** Authority assistance (police complaint draft, official portals) & alternative account access (recovery credentials)
 - [x] **M08:** UI refinement, accessibility audit, security hardening, automated test suite
-- [ ] **M09:** Cloud Run deployment & GitHub submission readiness (<10 MB, single `main` branch)
+- [ ] **M09:** Vercel + Firebase Firestore deployment & GitHub submission readiness (<10 MB, single `main` branch)
 - [ ] **M10:** Final live verification & submission preparation
 
 ## Priority Breakdown
@@ -24,7 +24,7 @@
 - [x] Persistent notifications & safe recovery workflow
 - [x] Duplicate & suspicious report protection
 - [x] Case tracking & responsive accessible UI
-- [ ] Public Cloud Run deployment
+- [ ] Public Vercel deployment (with Firebase Firestore)
 
 ### P1 — Competitive Innovations
 - [x] Theft assistance + police complaint draft generator + official portal guidance

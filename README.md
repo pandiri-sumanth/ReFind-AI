@@ -2,18 +2,18 @@
 
 **Beyond Finding. Towards Recovery.**
 
-An intelligent, accessible, situation-aware lost, found, theft assistance, and recovery platform powered by Google Gemini and Google Cloud.
+An intelligent, accessible, situation-aware lost, found, theft assistance, and recovery platform powered by Google Gemini and Firebase Firestore, deployed on **Vercel**.
 
 ## Tech Stack
 - **Frontend:** React 19, TypeScript, Vite, Tailwind CSS, Lucide Icons
-- **Backend:** Node.js, Express, TypeScript, Zod, Multer, Helmet
+- **Backend:** Node.js, Express, TypeScript, Zod, Multer, Helmet (Vercel Serverless via `api/index.ts`)
 - **AI:** Google Gemini (`@google/genai`)
-- **Persistence:** Local isolated JSON store (dev/demo) & Google Cloud Firestore (production)
-- **Deployment:** Docker & Google Cloud Run (single unified service)
+- **Persistence:** Isolated JSON store in `.local-data/` (local dev/demo only) & Firebase Firestore (production)
+- **Deployment:** Vercel (`vercel.json` + `dist/client` static CDN + `api/index.ts` serverless API)
 
 ## Local Development
 
-1. Copy `.env.example` to `.env` and set `GEMINI_API_KEY` (optional for UI/local storage demo, required for live Gemini AI features):
+1. Copy `.env.example` to `.env` and add your `GEMINI_API_KEY`:
    ```bash
    cp .env.example .env
    ```
@@ -33,13 +33,18 @@ An intelligent, accessible, situation-aware lost, found, theft assistance, and r
    pnpm start
    ```
 
+## Vercel Production Deployment
+
+1. Push the single `main` branch to a public GitHub repository.
+2. Import the repository in **Vercel** (Framework Preset: **Other** or **Vite**; `vercel.json` configures `pnpm run build:client`, `outputDirectory: dist/client`, and `/api/*` → `/api/index.ts`).
+3. Set these Environment Variables in Vercel:
+   - `NODE_ENV=production`
+   - `STORAGE_MODE=firestore`
+   - `GEMINI_API_KEY=<your-gemini-api-key>`
+   - `GEMINI_MODEL=gemini-2.5-flash`
+   - `SESSION_SECRET=<long-random-secret>`
+   - `FIREBASE_SERVICE_ACCOUNT_JSON=<full-service-account-json-or-base64>` (or `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`)
+4. Disable Vercel Deployment Protection / Authentication on Production so hackathon judges can access the public URL directly.
+
 ## Health Check
 `GET /api/health` returns service status, storage mode (`local` or `firestore`), and whether Gemini AI is configured.
-
-## Deployment (Google Cloud Run)
-See `Dockerfile` and environment variables in `.env.example`:
-- `NODE_ENV=production`
-- `PORT=8080`
-- `STORAGE_MODE=firestore`
-- `GEMINI_API_KEY=<secret>`
-- `SESSION_SECRET=<random-secret>`

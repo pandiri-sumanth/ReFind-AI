@@ -193,6 +193,17 @@ export function InvestigationsPage({
                   </ul>
                 )}
 
+                {match.discrepancies && match.discrepancies.length > 0 && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
+                    <strong>Discrepancies to review:</strong>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                      {match.discrepancies.map((d, di) => (
+                        <li key={di}>{d}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 {!claim && (
                   <button
                     type="button"

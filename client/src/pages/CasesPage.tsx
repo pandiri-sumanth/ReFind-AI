@@ -31,14 +31,16 @@ export function CasesPage({
   onMarkNotificationRead,
   onNavigate,
 }: CasesPageProps) {
-  const [scope, setScope] = useState<'mine' | 'all'>('mine');
+  const [scope, setScope] = useState<'mine' | 'all' | 'institutional' | 'theft'>('mine');
   const [query, setQuery] = useState('');
 
   const filtered = cases.filter((c) => {
     if (scope === 'mine' && !c.isMine) return false;
+    if (scope === 'institutional' && !c.institutionalTag) return false;
+    if (scope === 'theft' && !c.isSuspectedTheft) return false;
     if (!query.trim()) return true;
     const q = query.trim().toLowerCase();
-    return [c.caseCode, c.title, c.description, c.locationText, c.color, c.brand]
+    return [c.caseCode, c.title, c.description, c.locationText, c.color, c.brand, c.institutionalTag || '']
       .join(' ')
       .toLowerCase()
       .includes(q);
@@ -132,7 +134,25 @@ export function CasesPage({
                 scope === 'all' ? 'bg-white text-[#075d52] shadow-xs' : 'text-[#516276]'
               }`}
             >
-              All active & demo cases ({cases.length})
+              All active &amp; demo ({cases.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setScope('institutional')}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
+                scope === 'institutional' ? 'bg-white text-[#075d52] shadow-xs' : 'text-[#516276]'
+              }`}
+            >
+              Institutional desk ({cases.filter((c) => Boolean(c.institutionalTag)).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setScope('theft')}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
+                scope === 'theft' ? 'bg-white text-[#075d52] shadow-xs' : 'text-[#516276]'
+              }`}
+            >
+              Theft-flagged ({cases.filter((c) => c.isSuspectedTheft).length})
             </button>
           </div>
 

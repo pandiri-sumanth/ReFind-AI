@@ -63,9 +63,9 @@ export function createApp(storage: StorageAdapter) {
   app.use('/api', createNotificationsRouter(storage));
   app.use('/api', createTimelineRouter(storage));
 
-  // Serve compiled frontend in production / built mode
+  // Serve compiled frontend in local/standalone production (Vercel serves dist/client via CDN)
   const clientDistDir = path.resolve(process.cwd(), 'dist', 'client');
-  if (fs.existsSync(clientDistDir)) {
+  if (!config.isVercel && fs.existsSync(clientDistDir)) {
     app.use(express.static(clientDistDir));
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api')) {

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, ImagePlus, Plus, Trash2 } from 'lucide-react';
 import type { CaseType, ItemCategory, PublicCaseView, UrgencyLevel } from '@shared/types';
 import { api } from '../lib/api';
+import { compressImageFile } from '../lib/imageCompress';
 
 interface ReportPageProps {
   type: CaseType;
@@ -367,7 +368,7 @@ export function ReportPage({ type, initialDraft, initialFile, onCreated }: Repor
                 className="sr-only"
                 onChange={(e) => {
                   const picked = Array.from(e.target.files || []).slice(0, 3);
-                  setFiles(picked);
+                  void Promise.all(picked.map((f) => compressImageFile(f))).then(setFiles);
                 }}
               />
             </label>

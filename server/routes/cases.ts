@@ -4,6 +4,7 @@ import { createBatchCasesSchema, createCaseItemSchema } from '../../shared/schem
 import type { CaseRecord, ImageAttachment } from '../../shared/types.js';
 import { generatePoliceComplaintDraft } from '../agents/authorityAgent.js';
 import { coordinateNewCase } from '../agents/coordinator.js';
+import { runMatchingForCase } from '../agents/matchingAgent.js';
 import { imageUpload } from '../middleware/upload.js';
 import type { StorageAdapter } from '../storage/index.js';
 import { generateCaseCode, generateId } from '../utils/crypto.js';
@@ -19,6 +20,16 @@ const updateStatusSchema = z.object({
     'recovered',
     'closed',
   ]),
+});
+
+const updateCaseDetailsSchema = z.object({
+  title: z.string().trim().min(2).max(120).optional(),
+  description: z.string().trim().max(2000).optional(),
+  color: z.string().trim().max(60).optional(),
+  brand: z.string().trim().max(80).optional(),
+  locationText: z.string().trim().max(200).optional(),
+  areaHint: z.string().trim().max(120).optional(),
+  incidentTimeText: z.string().trim().max(120).optional(),
 });
 
 const policeDraftSchema = z.object({
@@ -87,6 +98,14 @@ export function createCasesRouter(storage: StorageAdapter): Router {
     try {
       const session = req.sessionRecord!;
       const files = (req.files as Express.Multer.File[] | undefined) || [];
+      const totalImageBytes = files.reduce((sum, f) => sum + f.size, 0);
+      if (totalImageBytes > 650 * 1024) {
+        res.status(400).json({
+          error:
+            'Total image payload exceeds 650 KB after compression. Please upload smaller or fewer photos.',
+        });
+        return;
+      }
 
       const images: ImageAttachment[] = files.map((f) => ({
         id: generateId('img'),
@@ -163,6 +182,50 @@ export function createCasesRouter(storage: StorageAdapter): Router {
       res.status(201).json({
         cases: createdCases.map((c) => toPublicCaseView(c, session.sessionId)),
         matchesCreated: totalMatchesCreated,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch('/cases/:id', async (req, res, next) => {
+    try {
+      const sessionId = req.sessionRecord!.sessionId;
+      const record = await storage.getCase(req.params.id);
+      if (!record) {
+        res.status(404).json({ error: 'Case not found.' });
+        return;
+      }
+      if (record.ownerSessionId !== sessionId) {
+        res.status(403).json({ error: 'Only the case owner session can update this case.' });
+        return;
+      }
+
+      const parsed = updateCaseDetailsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid update fields.' });
+        return;
+      }
+
+      Object.assign(record, parsed.data);
+      record.updatedAt = new Date().toISOString();
+      await storage.saveCase(record);
+
+      const matches = await runMatchingForCase(storage, record);
+
+      await storage.addTimelineEvent({
+        id: generateId('evt'),
+        caseId: record.id,
+        sessionId,
+        agent: 'Coordinator',
+        action: 'case_updated_and_rematched',
+        summary: `Updated ${record.caseCode} details and re-ran autonomous matching (${matches.length} candidate(s)).`,
+        timestamp: record.updatedAt,
+      });
+
+      res.json({
+        case: toPublicCaseView(record, sessionId),
+        matchesCreated: matches.length,
       });
     } catch (err) {
       next(err);
