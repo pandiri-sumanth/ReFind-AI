@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -8,10 +8,12 @@ import {
   KeyRound,
   Loader2,
   PlusCircle,
+  RotateCcw,
   Search,
   ShieldAlert,
   Sparkles,
   Users,
+  X,
 } from 'lucide-react';
 import type { HealthResponse } from '@shared/types';
 import type { NavPage } from '../components/AppShell';
@@ -21,6 +23,7 @@ import { compressImageFile } from '../lib/imageCompress';
 interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  imagePreviewUrl?: string;
   meta?: AssistantResponse;
 }
 
@@ -30,13 +33,31 @@ interface HomePageProps {
   health: HealthResponse | null;
 }
 
+const SUGGESTED_SITUATIONS = [
+  'I lost my phone and cannot receive OTPs.',
+  'I found someone’s wallet on the bus.',
+  'Someone is demanding money to return my bag.',
+  'I lost multiple items and do not remember exact times.',
+];
+
 export function HomePage({ onNavigate, onStartReportWithDraft, health }: HomePageProps) {
   const [situationText, setSituationText] = useState('');
   const [language, setLanguage] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedFile) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(selectedFile);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [selectedFile]);
 
   const sendPrompt = async (textToSend: string) => {
     const trimmed = textToSend.trim();
@@ -45,15 +66,27 @@ export function HomePage({ onNavigate, onStartReportWithDraft, health }: HomePag
     setError(null);
     setLoading(true);
     const historyForApi = messages.map((m) => ({ role: m.role, content: m.content }));
-    setMessages((prev) => [...prev, { role: 'user', content: trimmed }]);
+
+    let msgPreview: string | undefined;
+    if (selectedFile) {
+      msgPreview = URL.createObjectURL(selectedFile);
+    }
+
+    setMessages((prev) => [
+      ...prev,
+      { role: 'user', content: trimmed, imagePreviewUrl: msgPreview },
+    ]);
     setSituationText('');
+
+    const fileForTurn = selectedFile;
+    setSelectedFile(null);
 
     try {
       const res = await api.assistantChat({
         message: trimmed,
         language: language || undefined,
         history: historyForApi,
-        image: selectedFile,
+        image: fileForTurn,
       });
       setMessages((prev) => [...prev, { role: 'assistant', content: res.reply, meta: res }]);
     } catch (err) {
@@ -66,6 +99,13 @@ export function HomePage({ onNavigate, onStartReportWithDraft, health }: HomePag
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void sendPrompt(situationText);
+  };
+
+  const handleReset = () => {
+    setMessages([]);
+    setError(null);
+    setSituationText('');
+    setSelectedFile(null);
   };
 
   const handleActionClick = (
@@ -89,47 +129,66 @@ export function HomePage({ onNavigate, onStartReportWithDraft, health }: HomePag
   };
 
   return (
-    <div className="space-y-8">
-      <section className="mx-auto max-w-[780px]">
-        <div className="text-xs font-bold tracking-[2px] text-[#08766a] uppercase">
-          Your recovery assistant
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="text-[11px] font-bold tracking-[1.6px] text-[#08766a] uppercase">
+              Universal Recovery Assistant
+            </div>
+            <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight text-[#123a55] sm:text-4xl">
+              Describe your situation. Get safe next steps.
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm text-[#516276]">
+              Write freely in your own words — no account required. Missing a photo, exact location,
+              or exact time is never treated as suspicious.
+            </p>
+          </div>
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={handleReset}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#d6dfe7] bg-white px-3 py-1.5 text-xs font-medium text-[#243b50] hover:border-[#008675]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>New conversation</span>
+            </button>
+          )}
         </div>
-        <h1 className="mt-2.5 text-3xl leading-tight font-extrabold tracking-tight text-[#123a55] sm:text-5xl">
-          Lost something?
-          <br />
-          Start here.
-        </h1>
-        <p className="mt-3 text-base text-[#516276]">
-          Describe any situation in your own words or language. Get tailored guidance, visual item
-          analysis, potential match discovery, and safe recovery steps — even without an account.
-        </p>
 
         {messages.length > 0 && (
-          <div className="mt-5 space-y-3" aria-live="polite">
+          <div className="space-y-3" aria-live="polite">
             {messages.map((msg, idx) => (
               <div
                 key={idx}
-                className={`rounded-2xl p-4 text-sm ${
+                className={`rounded-2xl p-4 text-sm shadow-[0_1px_2px_rgba(18,45,70,0.04)] ${
                   msg.role === 'user'
-                    ? 'ml-auto max-w-[85%] bg-[#e8edf5] text-[#182638]'
-                    : 'max-w-[95%] border border-[#bde2d7] bg-[#e9f2f0] text-[#182638]'
+                    ? 'ml-auto max-w-[88%] bg-[#e8edf5] text-[#182638]'
+                    : 'max-w-[96%] border border-[#cde3dc] bg-white text-[#182638]'
                 }`}
               >
-                <p className="whitespace-pre-wrap">{msg.content}</p>
+                {msg.imagePreviewUrl && (
+                  <img
+                    src={msg.imagePreviewUrl}
+                    alt="Attached item"
+                    className="mb-2.5 max-h-40 rounded-lg border border-[#d6dfe7] object-cover"
+                  />
+                )}
+                <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
 
                 {msg.meta && (
-                  <div className="mt-3 space-y-2.5 border-t border-[#cde3dc] pt-3 text-xs">
-                    <div className="flex flex-wrap gap-2">
-                      <span className="rounded-full bg-white px-2.5 py-0.5 font-semibold text-[#075d52]">
+                  <div className="mt-3.5 space-y-3 border-t border-[#eef2f6] pt-3 text-xs">
+                    <div className="flex flex-wrap gap-1.5">
+                      <span className="rounded-full bg-[#e5f3f0] px-2.5 py-0.5 font-semibold text-[#075d52]">
                         Intent: {msg.meta.intent.replace(/_/g, ' ')}
                       </span>
-                      <span className="rounded-full bg-white px-2.5 py-0.5 font-semibold text-[#123a55]">
+                      <span className="rounded-full bg-[#edf1f5] px-2.5 py-0.5 font-semibold text-[#123a55]">
                         Urgency: {msg.meta.urgency}
                       </span>
-                      <span className="rounded-full bg-white px-2.5 py-0.5 text-[#516276]">
+                      <span className="rounded-full bg-[#f7f8fa] px-2.5 py-0.5 text-[#516276]">
                         {msg.meta.source === 'gemini'
-                          ? `Gemini (${msg.meta.detectedLanguage})`
-                          : 'Deterministic guidance (set GEMINI_API_KEY for live Gemini)'}
+                          ? `Gemini · ${msg.meta.detectedLanguage}`
+                          : 'Deterministic fallback'}
                       </span>
                     </div>
 
@@ -144,7 +203,7 @@ export function HomePage({ onNavigate, onStartReportWithDraft, health }: HomePag
                     ))}
 
                     {msg.meta.visionAnalysis?.source === 'gemini' && (
-                      <div className="rounded-lg bg-white/80 p-2.5 text-[#182638]">
+                      <div className="rounded-lg border border-[#d6dfe7] bg-[#f7f8fa] p-2.5 text-[#182638]">
                         <strong>Image analysis:</strong> {msg.meta.visionAnalysis.summary}
                         {msg.meta.visionAnalysis.distinctiveFeatures.length > 0 && (
                           <span>
@@ -155,16 +214,44 @@ export function HomePage({ onNavigate, onStartReportWithDraft, health }: HomePag
                       </div>
                     )}
 
+                    {(msg.meta.knownInformation.length > 0 ||
+                      msg.meta.missingInformation.length > 0) && (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {msg.meta.knownInformation.length > 0 && (
+                          <div className="rounded-lg bg-[#f7f8fa] p-2.5">
+                            <div className="font-semibold text-[#123a55]">What we have</div>
+                            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[#516276]">
+                              {msg.meta.knownInformation.slice(0, 3).map((item, k) => (
+                                <li key={k}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {msg.meta.missingInformation.length > 0 && (
+                          <div className="rounded-lg bg-[#f7f8fa] p-2.5">
+                            <div className="font-semibold text-[#123a55]">Helpful if known</div>
+                            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[#516276]">
+                              {msg.meta.missingInformation.slice(0, 3).map((item, k) => (
+                                <li key={k}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {msg.meta.followUpQuestions.length > 0 && (
                       <div>
-                        <p className="font-semibold text-[#123a55]">Helpful follow-up details:</p>
+                        <p className="font-semibold text-[#123a55]">Follow-up questions (click to reply):</p>
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
                           {msg.meta.followUpQuestions.map((q, qi) => (
                             <button
                               key={qi}
                               type="button"
-                              onClick={() => setSituationText((prev) => (prev ? `${prev} ` : '') + q + ' ')}
-                              className="rounded-lg border border-[#bde2d7] bg-white px-2.5 py-1 text-left text-xs text-[#075d52] hover:bg-[#e5f3f0]"
+                              onClick={() =>
+                                setSituationText((prev) => (prev ? `${prev} ` : '') + q + ' ')
+                              }
+                              className="rounded-lg border border-[#bde2d7] bg-[#f7fbfa] px-2.5 py-1.5 text-left text-xs text-[#075d52] hover:bg-[#e5f3f0]"
                             >
                               {q}
                             </button>
@@ -180,7 +267,7 @@ export function HomePage({ onNavigate, onStartReportWithDraft, health }: HomePag
                             key={ai}
                             type="button"
                             onClick={() => handleActionClick(act.actionType, msg.meta)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#08695e] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#07574e]"
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#08695e] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#07574e]"
                           >
                             <span>{act.label}</span>
                             <ArrowRight className="h-3.5 w-3.5" />
@@ -196,18 +283,21 @@ export function HomePage({ onNavigate, onStartReportWithDraft, health }: HomePag
         )}
 
         {error && (
-          <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          <div
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-800"
+          >
             {error}
           </div>
         )}
 
         <form
           onSubmit={handleSubmit}
-          className="mt-5 rounded-2xl border border-[#cad9e0] bg-white p-4 shadow-[0_8px_30px_rgba(18,45,70,0.06)]"
+          className="rounded-2xl border border-[#cad9e0] bg-white p-4 shadow-[0_6px_24px_rgba(18,45,70,0.06)]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor="situation-input" className="text-sm font-medium text-[#516276]">
-              Describe your situation
+            <label htmlFor="situation-input" className="text-sm font-semibold text-[#123a55]">
+              What happened?
             </label>
             <label className="inline-flex items-center gap-1.5 text-xs text-[#516276]">
               <Globe className="h-3.5 w-3.5 text-[#08695e]" />
@@ -234,14 +324,35 @@ export function HomePage({ onNavigate, onStartReportWithDraft, health }: HomePag
             onChange={(e) => setSituationText(e.target.value)}
             rows={4}
             required
-            placeholder="Examples: 'I lost my phone and cannot receive OTPs', 'Someone is demanding money to return my bag', or 'I found a wallet near the bus stop'..."
-            className="mt-2 w-full resize-y rounded-lg border-0 bg-white p-2 text-[#182638] placeholder:text-[#94a3b8] focus:outline-none"
+            placeholder="Describe what you lost, found, or need help with..."
+            className="mt-2 w-full resize-y rounded-lg border border-[#e3e8ee] bg-[#fafbfc] p-3 text-sm text-[#182638] placeholder:text-[#94a3b8] focus:border-[#008675] focus:bg-white focus:outline-none"
           />
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#eef2f6] pt-3">
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#d6dfe7] bg-[#f7f8fa] px-3 py-1.5 text-xs font-medium text-[#243b50] hover:border-[#008675]">
+          {previewUrl && (
+            <div className="mt-2.5 flex items-center gap-3 rounded-xl border border-[#e3e8ee] bg-[#f7f8fa] p-2">
+              <img
+                src={previewUrl}
+                alt="Selected item preview"
+                className="h-12 w-12 rounded-lg object-cover"
+              />
+              <span className="min-w-0 flex-1 truncate text-xs font-medium text-[#182638]">
+                {selectedFile?.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedFile(null)}
+                aria-label="Remove attached photo"
+                className="rounded-md p-1.5 text-[#516276] hover:bg-white hover:text-red-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-lg border border-[#d6dfe7] bg-[#f7f8fa] px-3 py-1.5 text-xs font-medium text-[#243b50] hover:border-[#008675]">
               <ImagePlus className="h-4 w-4 text-[#08695e]" />
-              <span>{selectedFile ? selectedFile.name : 'Attach optional photo'}</span>
+              <span>Attach photo</span>
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
@@ -260,7 +371,7 @@ export function HomePage({ onNavigate, onStartReportWithDraft, health }: HomePag
             <button
               type="submit"
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#08695e] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#07574e] disabled:opacity-60"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#08695e] px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-[#07574e] disabled:opacity-60"
             >
               {loading ? (
                 <>
@@ -277,84 +388,121 @@ export function HomePage({ onNavigate, onStartReportWithDraft, health }: HomePag
           </div>
         </form>
 
-        <p className="mt-2 text-xs text-[#64748b]">
+        {messages.length === 0 && (
+          <div>
+            <p className="text-xs font-semibold text-[#516276]">Try a real-world situation:</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {SUGGESTED_SITUATIONS.map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  onClick={() => void sendPrompt(prompt)}
+                  className="rounded-full border border-[#d6dfe7] bg-white px-3 py-1.5 text-xs font-medium text-[#243b50] transition-colors hover:border-[#008675] hover:bg-[#f2faf8]"
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <p className="text-xs text-[#64748b]">
           {health?.geminiConfigured
-            ? `Live Gemini assistant ready (${health.geminiModel}). Missing location or photos will never be treated as fraud.`
-            : 'Running without GEMINI_API_KEY: deterministic fallback triage is active until a key is set in .env.'}
+            ? `Connected to ${health.geminiModel} · Private ownership details are never shown to other users.`
+            : 'Deterministic fallback active until GEMINI_API_KEY is configured.'}
         </p>
       </section>
 
-      <section className="mx-auto max-w-[960px]">
-        <h2 className="text-lg font-bold text-[#123a55]">Or choose a starting point</h2>
-        <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <button
-            type="button"
-            onClick={() => onNavigate('lost')}
-            className="flex min-h-[112px] flex-col items-start rounded-xl border border-[#e0e6ec] bg-white p-4 text-left transition-colors hover:border-[#008675]"
-          >
-            <Search className="h-5 w-5 text-[#08766a]" />
-            <strong className="mt-2.5 text-sm text-[#182638]">I lost something</strong>
-            <small className="mt-0.5 text-xs text-[#536477]">Start a recovery case as a guest</small>
-          </button>
+      <aside className="space-y-4">
+        <div className="rounded-2xl border border-[#e0e6ec] bg-white p-4 shadow-[0_1px_3px_rgba(18,45,70,0.04)]">
+          <h2 className="text-sm font-bold text-[#123a55]">Quick actions</h2>
+          <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-1">
+            <button
+              type="button"
+              onClick={() => onNavigate('lost')}
+              className="flex min-h-[48px] items-center gap-3 rounded-xl border border-[#e3e8ee] bg-[#fafbfc] px-3 py-2.5 text-left transition-colors hover:border-[#008675] hover:bg-white"
+            >
+              <Search className="h-4 w-4 shrink-0 text-[#08766a]" />
+              <div>
+                <div className="text-xs font-bold text-[#182638]">Report lost item</div>
+                <div className="text-[11px] text-[#64748b]">Guest mode supported</div>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('found')}
-            className="flex min-h-[112px] flex-col items-start rounded-xl border border-[#e0e6ec] bg-white p-4 text-left transition-colors hover:border-[#008675]"
-          >
-            <PlusCircle className="h-5 w-5 text-[#08766a]" />
-            <strong className="mt-2.5 text-sm text-[#182638]">I found something</strong>
-            <small className="mt-0.5 text-xs text-[#536477]">Help return an item safely</small>
-          </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('found')}
+              className="flex min-h-[48px] items-center gap-3 rounded-xl border border-[#e3e8ee] bg-[#fafbfc] px-3 py-2.5 text-left transition-colors hover:border-[#008675] hover:bg-white"
+            >
+              <PlusCircle className="h-4 w-4 shrink-0 text-[#08766a]" />
+              <div>
+                <div className="text-xs font-bold text-[#182638]">Report found item</div>
+                <div className="text-[11px] text-[#64748b]">Help return safely</div>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => void sendPrompt('I think my item was stolen and I need safe next steps.')}
-            className="flex min-h-[112px] flex-col items-start rounded-xl border border-[#e0e6ec] bg-white p-4 text-left transition-colors hover:border-[#008675]"
-          >
-            <ShieldAlert className="h-5 w-5 text-[#08766a]" />
-            <strong className="mt-2.5 text-sm text-[#182638]">Possible theft</strong>
-            <small className="mt-0.5 text-xs text-[#536477]">Get safe next steps &amp; guidance</small>
-          </button>
+            <button
+              type="button"
+              onClick={() =>
+                void sendPrompt('I think my item was stolen and I need safe next steps.')
+              }
+              className="flex min-h-[48px] items-center gap-3 rounded-xl border border-[#e3e8ee] bg-[#fafbfc] px-3 py-2.5 text-left transition-colors hover:border-[#008675] hover:bg-white"
+            >
+              <ShieldAlert className="h-4 w-4 shrink-0 text-[#08766a]" />
+              <div>
+                <div className="text-xs font-bold text-[#182638]">Possible theft</div>
+                <div className="text-[11px] text-[#64748b]">Safety &amp; complaint draft</div>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            onClick={() =>
-              void sendPrompt('I am helping someone else who lost their belongings and has no account.')
-            }
-            className="flex min-h-[112px] flex-col items-start rounded-xl border border-[#e0e6ec] bg-white p-4 text-left transition-colors hover:border-[#008675]"
-          >
-            <Users className="h-5 w-5 text-[#08766a]" />
-            <strong className="mt-2.5 text-sm text-[#182638]">Help someone else</strong>
-            <small className="mt-0.5 text-xs text-[#536477]">Assisted reporting without login</small>
-          </button>
+            <button
+              type="button"
+              onClick={() =>
+                void sendPrompt(
+                  'I am helping someone else who lost their belongings and has no account.',
+                )
+              }
+              className="flex min-h-[48px] items-center gap-3 rounded-xl border border-[#e3e8ee] bg-[#fafbfc] px-3 py-2.5 text-left transition-colors hover:border-[#008675] hover:bg-white"
+            >
+              <Users className="h-4 w-4 shrink-0 text-[#08766a]" />
+              <div>
+                <div className="text-xs font-bold text-[#182638]">Help someone else</div>
+                <div className="text-[11px] text-[#64748b]">Assisted reporting</div>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('cases')}
-            className="flex min-h-[112px] flex-col items-start rounded-xl border border-[#e0e6ec] bg-white p-4 text-left transition-colors hover:border-[#008675]"
-          >
-            <Briefcase className="h-5 w-5 text-[#08766a]" />
-            <strong className="mt-2.5 text-sm text-[#182638]">Track a case</strong>
-            <small className="mt-0.5 text-xs text-[#536477]">Check progress and alerts</small>
-          </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('cases')}
+              className="flex min-h-[48px] items-center gap-3 rounded-xl border border-[#e3e8ee] bg-[#fafbfc] px-3 py-2.5 text-left transition-colors hover:border-[#008675] hover:bg-white"
+            >
+              <Briefcase className="h-4 w-4 shrink-0 text-[#08766a]" />
+              <div>
+                <div className="text-xs font-bold text-[#182638]">Track my cases</div>
+                <div className="text-[11px] text-[#64748b]">Status &amp; alerts</div>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('access')}
-            className="flex min-h-[112px] flex-col items-start rounded-xl border border-[#e0e6ec] bg-white p-4 text-left transition-colors hover:border-[#008675]"
-          >
-            <KeyRound className="h-5 w-5 text-[#08766a]" />
-            <strong className="mt-2.5 text-sm text-[#182638]">Can&apos;t access account?</strong>
-            <small className="mt-0.5 text-xs text-[#536477]">Use recovery credentials without OTP</small>
-          </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('access')}
+              className="flex min-h-[48px] items-center gap-3 rounded-xl border border-[#e3e8ee] bg-[#fafbfc] px-3 py-2.5 text-left transition-colors hover:border-[#008675] hover:bg-white"
+            >
+              <KeyRound className="h-4 w-4 shrink-0 text-[#08766a]" />
+              <div>
+                <div className="text-xs font-bold text-[#182638]">Can&apos;t receive OTP?</div>
+                <div className="text-[11px] text-[#64748b]">Recovery credentials</div>
+              </div>
+            </button>
+          </div>
         </div>
-      </section>
 
-      <section className="mx-auto max-w-[960px] rounded-xl border border-[#e9dcb8] bg-[#fff9e9] px-4 py-3 text-xs text-[#624b16]">
-        Immediate danger or active threat? Contact local emergency services right away. ReFind AI is a
-        recovery coordination tool and is not an emergency dispatch or official police service.
-      </section>
+        <div className="rounded-2xl border border-[#e9dcb8] bg-[#fff9e9] p-4 text-xs leading-relaxed text-[#624b16]">
+          <strong className="block font-bold">Safety &amp; privacy</strong>
+          Immediate danger? Contact local emergency services. Never pay money to strangers to
+          retrieve lost items. ReFind AI never collects government IDs or biometrics.
+        </div>
+      </aside>
     </div>
   );
 }

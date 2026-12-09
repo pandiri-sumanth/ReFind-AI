@@ -27,6 +27,7 @@ export function App() {
   const [loadingCases, setLoadingCases] = useState(true);
   const [draftText, setDraftText] = useState('');
   const [draftFile, setDraftFile] = useState<File | null>(null);
+  const [recentSubmissionMessage, setRecentSubmissionMessage] = useState<string | null>(null);
 
   const loadWorkspaceData = useCallback(async () => {
     setLoadingCases(true);
@@ -72,9 +73,15 @@ export function App() {
     handleNavigate(type);
   };
 
-  const handleCasesCreated = async () => {
+  const handleCasesCreated = async (created: PublicCaseView[], matchesCreated = 0) => {
     setDraftText('');
     setDraftFile(null);
+    const codes = created.map((c) => c.caseCode).join(', ');
+    setRecentSubmissionMessage(
+      matchesCreated > 0
+        ? `Case ${codes} saved and ${matchesCreated} potential match(es) discovered!`
+        : `Case ${codes} saved. You can track progress or check Investigations anytime.`,
+    );
     await loadWorkspaceData();
     handleNavigate('cases');
   };
@@ -125,6 +132,8 @@ export function App() {
           cases={cases}
           notifications={notifications}
           loading={loadingCases}
+          recentSubmissionMessage={recentSubmissionMessage}
+          onDismissRecentMessage={() => setRecentSubmissionMessage(null)}
           onRefresh={loadWorkspaceData}
           onMarkNotificationRead={handleMarkNotificationRead}
           onNavigate={handleNavigate}

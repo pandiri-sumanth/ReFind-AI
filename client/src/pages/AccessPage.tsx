@@ -57,18 +57,18 @@ export function AccessPage({ session, onSessionUpdated, onContinueAsGuest }: Acc
   };
 
   return (
-    <div className="mx-auto max-w-[880px] space-y-6">
+    <div className="mx-auto max-w-[900px] space-y-6">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight text-[#123a55] sm:text-3xl">
           Access without your lost device
         </h1>
         <p className="mt-1 text-sm text-[#516276]">
-          If you lost your primary phone and cannot receive OTPs, use Guest Mode immediately or set up
-          a recovery handle + passphrase to resume your cases from any trusted device.
+          Lost your primary phone and cannot receive SMS OTPs? Report immediately in Guest Mode, or
+          bind your cases to a recovery handle and passphrase so you can resume from any device.
         </p>
       </div>
 
-      <section className="rounded-2xl border border-[#e0e6ec] bg-white p-6">
+      <section className="rounded-2xl border border-[#e0e6ec] bg-white p-6 shadow-[0_1px_3px_rgba(18,45,70,0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-[#123a55]">
@@ -84,7 +84,7 @@ export function AccessPage({ session, onSessionUpdated, onContinueAsGuest }: Acc
           <button
             type="button"
             onClick={onContinueAsGuest}
-            className="rounded-lg bg-[#08695e] px-4 py-2 text-sm font-bold text-white hover:bg-[#07574e]"
+            className="min-h-[40px] rounded-lg bg-[#08695e] px-4 py-2 text-sm font-bold text-white hover:bg-[#07574e]"
           >
             Continue to report as guest
           </button>
@@ -92,14 +92,17 @@ export function AccessPage({ session, onSessionUpdated, onContinueAsGuest }: Acc
       </section>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <form onSubmit={handleSaveCredential} className="space-y-4 rounded-2xl border border-[#e0e6ec] bg-white p-6">
+        <form
+          onSubmit={handleSaveCredential}
+          className="space-y-4 rounded-2xl border border-[#e0e6ec] bg-white p-6 shadow-[0_1px_3px_rgba(18,45,70,0.04)]"
+        >
           <h2 className="flex items-center gap-2 text-base font-bold text-[#123a55]">
             <KeyRound className="h-4 w-4 text-[#08695e]" />
             <span>Save recovery credential</span>
           </h2>
           <p className="text-xs text-[#64748b]">
-            Bind your current guest cases to a memorable handle &amp; passphrase so you can access them
-            later from another device without SMS OTPs.
+            Bind your current guest cases to a memorable handle &amp; passphrase (hashed with{' '}
+            <code>scrypt</code>) so you can access them later without SMS OTPs.
           </p>
 
           {setupError && (
@@ -160,16 +163,19 @@ export function AccessPage({ session, onSessionUpdated, onContinueAsGuest }: Acc
 
           <button
             type="submit"
-            className="w-full rounded-lg bg-[#08695e] px-4 py-2 text-sm font-bold text-white hover:bg-[#07574e]"
+            className="min-h-[40px] w-full rounded-lg bg-[#08695e] px-4 py-2 text-sm font-bold text-white hover:bg-[#07574e]"
           >
             Save credential for this session
           </button>
         </form>
 
-        <form onSubmit={handleRecover} className="space-y-4 rounded-2xl border border-[#e0e6ec] bg-white p-6">
+        <form
+          onSubmit={handleRecover}
+          className="space-y-4 rounded-2xl border border-[#e0e6ec] bg-white p-6 shadow-[0_1px_3px_rgba(18,45,70,0.04)]"
+        >
           <h2 className="text-base font-bold text-[#123a55]">Restore existing session</h2>
           <p className="text-xs text-[#64748b]">
-            Using a borrowed phone or public computer? Enter your recovery handle and passphrase to
+            Using a borrowed phone or another browser? Enter your recovery handle and passphrase to
             load your existing cases.
           </p>
 
@@ -217,16 +223,18 @@ export function AccessPage({ session, onSessionUpdated, onContinueAsGuest }: Acc
 
           <button
             type="submit"
-            className="w-full rounded-lg border border-[#08695e] bg-white px-4 py-2 text-sm font-bold text-[#08695e] hover:bg-[#e5f3f0]"
+            className="min-h-[40px] w-full rounded-lg border border-[#08695e] bg-white px-4 py-2 text-sm font-bold text-[#08695e] hover:bg-[#e5f3f0]"
           >
             Restore my cases
           </button>
         </form>
       </div>
 
-      <p className="text-xs text-[#64748b]">
-        Privacy note: ReFind AI does not collect government IDs or biometric data.
-      </p>
+      <section className="rounded-xl border border-[#e3e8ee] bg-[#f7f8fa] p-4 text-xs text-[#516276]">
+        <strong>Limitations &amp; privacy:</strong> Recovery credentials restore your ReFind AI
+        session only — if you forget both your handle and passphrase, a new guest session cannot
+        automatically reclaim old cases. ReFind AI never collects government IDs or biometric data.
+      </section>
     </div>
   );
 }

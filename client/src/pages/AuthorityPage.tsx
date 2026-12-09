@@ -51,16 +51,23 @@ export function AuthorityPage({ cases }: AuthorityPageProps) {
         </p>
       </div>
 
-      <section className="rounded-xl border border-[#e9dcb8] bg-[#fff9e9] p-4 text-sm text-[#624b16]">
-        <strong>Important boundary:</strong> ReFind AI does not file official police complaints or
-        integrate with law enforcement databases. Always submit final reports directly at a local
-        police station or verified official government portal.
+      <section className="grid grid-cols-1 gap-3 rounded-xl border border-[#e9dcb8] bg-[#fff9e9] p-4 text-xs text-[#624b16] sm:grid-cols-2">
+        <div>
+          <strong className="block font-bold">What ReFind AI does</strong>
+          Structures your item facts into a clear, copy-ready complaint draft and lists official
+          government portals.
+        </div>
+        <div>
+          <strong className="block font-bold">What ReFind AI does NOT do</strong>
+          We have no police database integration and never submit official FIRs or complaints on your
+          behalf. Always file directly with authorities.
+        </div>
       </section>
 
-      <section className="space-y-4 rounded-2xl border border-[#e0e6ec] bg-white p-6">
+      <section className="space-y-4 rounded-2xl border border-[#e0e6ec] bg-white p-6 shadow-[0_1px_3px_rgba(18,45,70,0.04)]">
         <h2 className="flex items-center gap-2 text-lg font-bold text-[#123a55]">
           <FileText className="h-5 w-5 text-[#08695e]" />
-          <span>Police / official complaint draft generator</span>
+          <span>Complaint draft preparation</span>
         </h2>
 
         {selectableCases.length === 0 ? (
@@ -97,7 +104,7 @@ export function AuthorityPage({ cases }: AuthorityPageProps) {
                 rows={2}
                 value={extraContext}
                 onChange={(e) => setExtraContext(e.target.value)}
-                placeholder="e.g. Suspected pickpocketing near Metro gate; SIM blocked at 10:30 AM."
+                placeholder="e.g. Suspected pickpocketing near Metro gate; SIM suspended at 10:30 AM."
                 className="mt-1 w-full rounded-lg border border-[#ccd7df] px-3 py-2 text-sm"
               />
             </div>
@@ -107,7 +114,7 @@ export function AuthorityPage({ cases }: AuthorityPageProps) {
             <button
               type="submit"
               disabled={loading}
-              className="rounded-lg bg-[#08695e] px-4 py-2 text-sm font-bold text-white hover:bg-[#07574e] disabled:opacity-60"
+              className="min-h-[40px] rounded-lg bg-[#08695e] px-4 py-2 text-sm font-bold text-white hover:bg-[#07574e] disabled:opacity-60"
             >
               {loading ? 'Preparing draft...' : 'Generate complaint draft'}
             </button>
@@ -118,7 +125,8 @@ export function AuthorityPage({ cases }: AuthorityPageProps) {
           <div className="space-y-3 border-t border-[#eef2f6] pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#075d52]">
-                Source: {draft.source === 'gemini' ? 'Gemini Authority Agent' : 'Structured Draft Template'}
+                Draft ready ({draft.source === 'gemini' ? 'Gemini Authority Agent' : 'Template'}) —
+                review before official filing
               </span>
               <button
                 type="button"
@@ -150,14 +158,14 @@ export function AuthorityPage({ cases }: AuthorityPageProps) {
         )}
       </section>
 
-      <section className="space-y-4 rounded-2xl border border-[#e0e6ec] bg-white p-6">
+      <section className="space-y-4 rounded-2xl border border-[#e0e6ec] bg-white p-6 shadow-[0_1px_3px_rgba(18,45,70,0.04)]">
         <h2 className="flex items-center gap-2 text-lg font-bold text-[#123a55]">
           <ShieldAlert className="h-5 w-5 text-[#08695e]" />
-          <span>Verified official portals &amp; immediate safety steps</span>
+          <span>Verified official portals &amp; safety steps</span>
         </h2>
         <ol className="list-decimal space-y-2 pl-5 text-sm text-[#516276]">
           <li>Ensure personal safety first — never confront a suspect or meet strangers alone.</li>
-          <li>Contact your telecom operator to suspend a lost/stolen SIM card immediately.</li>
+          <li>Contact your telecom operator to suspend a lost or stolen SIM card immediately.</li>
           <li>Revoke active sessions on email, banking, and cloud accounts from a trusted device.</li>
         </ol>
         <div className="flex flex-wrap gap-3 pt-2">
@@ -165,7 +173,7 @@ export function AuthorityPage({ cases }: AuthorityPageProps) {
             href="https://www.sancharsaathi.gov.in/"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#d6dfe7] bg-[#f7f8fa] px-3.5 py-2 text-sm font-medium text-[#123a55] hover:border-[#008675]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#d6dfe7] bg-[#f7f8fa] px-3.5 py-2 text-sm font-medium text-[#123a55] hover:border-[#008675]"
           >
             <span>Sanchar Saathi (CEIR — block lost/stolen phone)</span>
             <ExternalLink className="h-3.5 w-3.5" />
@@ -174,7 +182,7 @@ export function AuthorityPage({ cases }: AuthorityPageProps) {
             href="https://cybercrime.gov.in/"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#d6dfe7] bg-[#f7f8fa] px-3.5 py-2 text-sm font-medium text-[#123a55] hover:border-[#008675]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#d6dfe7] bg-[#f7f8fa] px-3.5 py-2 text-sm font-medium text-[#123a55] hover:border-[#008675]"
           >
             <span>National Cyber Crime Reporting Portal</span>
             <ExternalLink className="h-3.5 w-3.5" />
